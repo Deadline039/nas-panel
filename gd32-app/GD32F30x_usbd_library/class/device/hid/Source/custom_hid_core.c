@@ -32,6 +32,7 @@ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSI
 OF SUCH DAMAGE.
 */
 
+#include "usbd_lld_regs.h"
 #include "usbd_transc.h"
 #include "custom_hid_core.h"
 
@@ -347,6 +348,45 @@ bool custom_hid_report_read(usb_dev *udev, usb_data_frame_t *report)
     memcpy(report, hid->received, USB_DATA_FRAME_SIZE);
     hid->rx_ready = false;
     return true;
+}
+
+/**
+ * @brief Return the number of in-flight OUT bytes buffered for an incomplete report.
+ * @param udev USB device.
+ * @return Buffered byte count in [0, USB_DATA_FRAME_SIZE).
+ */
+uint16_t custom_hid_rx_partial_count(const usb_dev *udev)
+{
+    if (udev == NULL || udev->cur_status != USBD_CONFIGURED) {
+        return 0U;
+    }
+    return udev->transc_out[EP_ID(CUSTOMHID_OUT_EP)].xfer_count;
+}
+
+/**
+ * @brief Reset an incomplete or stalled OUT reception from a task critical section.
+ * @param udev USB device.
+ */
+void custom_hid_report_rx_reset(usb_dev *udev)
+{
+    if (udev == NULL || udev->cur_status != USBD_CONFIGURED) {
+        return;
+    }
+    custom_hid_handler *hid = udev->class_data[CUSTOM_HID_INTERFACE];
+    if (hid == NULL) {
+        return;
+    }
+    uint8_t ep_num = EP_ID(CUSTOMHID_OUT_EP);
+    if ((USBD_EPxCS(ep_num) & EPxCS_RX_ST) != 0U) {
+        return;
+    }
+    usb_transc_config(&udev->transc_out[ep_num], hid->data, USB_DATA_FRAME_SIZE, 0U);
+    uint16_t rx_status = usbd_ep_status_get(udev, CUSTOMHID_OUT_EP);
+    if (rx_status == EPRX_STALL) {
+        usbd_ep_clear_stall(udev, CUSTOMHID_OUT_EP);
+    } else if (rx_status != EPRX_VALID) {
+        udev->drv_handler->ep_rx_enable(udev, CUSTOMHID_OUT_EP);
+    }
 }
 
 /**

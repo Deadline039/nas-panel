@@ -91,4 +91,17 @@ uint8_t custom_hid_report_send(usb_dev *udev, uint8_t *report, uint16_t len);
  */
 bool custom_hid_report_read(usb_dev *udev, usb_data_frame_t *report);
 
+/**
+ * @brief Return the number of in-flight OUT bytes buffered for an incomplete report.
+ * @param udev USB device.
+ * @return Buffered byte count in [0, USB_DATA_FRAME_SIZE).
+ */
+uint16_t custom_hid_rx_partial_count(const usb_dev *udev);
+
+/**
+ * @brief Reset an incomplete or stalled OUT reception from a task critical section.
+ * @param udev USB device.
+ */
+void custom_hid_report_rx_reset(usb_dev *udev);
+
 #endif /* CUSTOM_HID_CORE_H */

@@ -20,12 +20,17 @@
 #include <custom.h>
 
 #define REPORT_REQUEST_PERIOD_MS  pdMS_TO_TICKS(1000U)
-#define REPORT_OFFLINE_TIMEOUT_MS pdMS_TO_TICKS(1500U)
+#define REPORT_OFFLINE_TIMEOUT_MS pdMS_TO_TICKS(4500U)
+#define PARTIAL_RX_TIMEOUT_MS     pdMS_TO_TICKS(150U)
+#define RX_REARM_TIMEOUT_MS       pdMS_TO_TICKS(2500U)
 #define POWER_SAMPLE_PERIOD_MS    pdMS_TO_TICKS(100U)
+#define USB_RESP_PAGE_DATA_SIZE   (sizeof(((usb_data_frame_t *)0)->payload) - offsetof(usb_data_resp_t, data))
 
 usb_dev usbd_custom_hid;
 TaskHandle_t usb_task_handle;
 static TickType_t last_valid_response_tick;
+static volatile bool has_valid_response;
+static uint8_t s_resp_page_data[USB_RESP_PAGE_DATA_SIZE];
 
 static uint8_t calc_crc8(uint8_t *p, uint8_t len);
 
@@ -35,10 +40,15 @@ static uint8_t calc_crc8(uint8_t *p, uint8_t len);
  */
 bool usb_data_is_available(void)
 {
-    if (usbd_custom_hid.cur_status != USBD_CONFIGURED) {
+    uint8_t status = usbd_custom_hid.cur_status;
+    if (status != USBD_CONFIGURED &&
+        !(status == USBD_SUSPENDED && usbd_custom_hid.backup_status == USBD_CONFIGURED)) {
         return false;
     }
-    return xTaskGetTickCount() - last_valid_response_tick < REPORT_OFFLINE_TIMEOUT_MS;
+    if (has_valid_response == false) {
+        return false;
+    }
+    return (xTaskGetTickCount() - last_valid_response_tick) < REPORT_OFFLINE_TIMEOUT_MS;
 }
 
 /**
@@ -74,22 +84,29 @@ static bool usb_data_check(usb_data_frame_t *frame, uint32_t sequence)
     if (resp->valid == 0U) {
         return false;
     }
-    g_usb_data_resp.cpu_temperature = resp->cpu_temperature;
-    g_usb_data_resp.hdd_temperature = resp->hdd_temperature;
 
     if (resp->type == USB_DATA_RESPONSE_PAGE) {
+        size_t data_len = frame->length - response_prefix;
+        taskENTER_CRITICAL();
         if (resp->page_set != g_usb_data_report.page) {
+            taskEXIT_CRITICAL();
             return false;
         }
-
+        memset(s_resp_page_data, 0, sizeof(s_resp_page_data));
+        memcpy(s_resp_page_data, (const uint8_t *)resp + response_prefix, data_len);
+        g_usb_data_resp.cpu_temperature = resp->cpu_temperature;
+        g_usb_data_resp.hdd_temperature = resp->hdd_temperature;
         g_usb_data_resp.type = resp->type;
-        g_usb_data_resp.valid = resp->valid;
         g_usb_data_resp.page_set = resp->page_set;
-        g_usb_data_resp.data = (void *)((uint8_t *)resp + response_prefix);
+        g_usb_data_resp.data = s_resp_page_data;
+        g_usb_data_resp.valid = resp->valid;
+        taskEXIT_CRITICAL();
 
         return true;
     }
     if (resp->type == USB_DATA_RESPONSE_SETTING) {
+        g_usb_data_resp.cpu_temperature = resp->cpu_temperature;
+        g_usb_data_resp.hdd_temperature = resp->hdd_temperature;
         switch (resp->page_set) {
             case USB_DATA_SETTING_FAN_CURVES:
                 return fan_ctrl_set_curves((const uint8_t *)resp + response_prefix,
@@ -169,10 +186,15 @@ __NO_RETURN void usb_task(void *args)
     usbd_connect(&usbd_custom_hid);
 
     TickType_t last_tick = xTaskGetTickCount();
-    TickType_t last_request = xTaskGetTickCount();
-    TickType_t last_power_sample = xTaskGetTickCount();
+    TickType_t last_request = last_tick;
+    TickType_t last_power_sample = last_tick;
+    TickType_t partial_rx_tick = last_tick;
+    TickType_t last_rx_reset_tick = last_tick;
+    uint16_t partial_rx_last = 0U;
+    bool was_suspended = false;
     uint8_t current_page = g_usb_data_report.page;
-    TickType_t last_version_report = xTaskGetTickCount() - pdMS_TO_TICKS(30000U);
+    uint8_t current_item = g_usb_data_report.item_idx;
+    TickType_t last_version_report = last_tick - pdMS_TO_TICKS(30000U);
     static const usb_data_version_t version_report = {
         .setting = USB_DATA_SETTING_FIRMWARE_VERSION,
         .version = BUILD_VERSION,
@@ -189,18 +211,49 @@ __NO_RETURN void usb_task(void *args)
         }
 
         if (usbd_custom_hid.cur_status != USBD_CONFIGURED) {
-            g_usb_data_resp.valid = 0;
-            /* reset to 0 when disconnect */
-            tx_frame.sequence = 0;
-            last_version_report = now - pdMS_TO_TICKS(30000U);
+            if (usbd_custom_hid.cur_status == USBD_SUSPENDED &&
+                usbd_custom_hid.backup_status == USBD_CONFIGURED) {
+                was_suspended = true;
+            } else {
+                has_valid_response = false;
+                g_usb_data_resp.valid = 0U;
+                /* reset to 0 when disconnect */
+                tx_frame.sequence = 0U;
+                last_version_report = now - pdMS_TO_TICKS(30000U);
+                partial_rx_last = 0U;
+                was_suspended = false;
+            }
             vTaskDelayUntil(&last_tick, pdMS_TO_TICKS(10));
             continue;
         }
 
         taskENTER_CRITICAL();
+        if (was_suspended == true) {
+            custom_hid_report_rx_reset(&usbd_custom_hid);
+            was_suspended = false;
+            partial_rx_last = 0U;
+        }
         bool received = custom_hid_report_read(&usbd_custom_hid, &rx_frame);
+        uint16_t partial_now = custom_hid_rx_partial_count(&usbd_custom_hid);
+        if (partial_now == 0U) {
+            partial_rx_last = 0U;
+        } else if (partial_now != partial_rx_last) {
+            partial_rx_last = partial_now;
+            partial_rx_tick = now;
+        } else if ((now - partial_rx_tick) >= PARTIAL_RX_TIMEOUT_MS) {
+            custom_hid_report_rx_reset(&usbd_custom_hid);
+            partial_rx_last = 0U;
+            last_rx_reset_tick = now;
+        }
+        if (received == false && partial_now == 0U &&
+            (now - last_valid_response_tick) >= RX_REARM_TIMEOUT_MS &&
+            (now - last_rx_reset_tick) >= RX_REARM_TIMEOUT_MS) {
+            custom_hid_report_rx_reset(&usbd_custom_hid);
+            last_rx_reset_tick = now;
+        }
         taskEXIT_CRITICAL();
 
+        bool need_page_request = false;
         if (received == true) {
             bool response_valid = false;
             if (tx_frame.type == USB_DATA_TYPE_SET) {
@@ -210,19 +263,32 @@ __NO_RETURN void usb_task(void *args)
                 response_valid = usb_data_check(&rx_frame, tx_frame.sequence);
             }
             if (response_valid == true) {
-                g_usb_data_resp.led_state = ((usb_data_resp_t *)rx_frame.payload)->led_state;
+                const usb_data_resp_t *resp = (const usb_data_resp_t *)rx_frame.payload;
+                g_usb_data_resp.cpu_temperature = resp->cpu_temperature;
+                g_usb_data_resp.hdd_temperature = resp->hdd_temperature;
+                g_usb_data_resp.led_state = resp->led_state;
                 hc595_send_byte(g_usb_data_resp.led_state);
-                if (rx_frame.payload[0] == USB_DATA_RESPONSE_PAGE) {
-                    g_usb_data_resp.valid = 1U;
-                }
                 last_valid_response_tick = now;
+                has_valid_response = true;
+                last_rx_reset_tick = now;
                 tx_frame.sequence++;
+                if (resp->type != USB_DATA_RESPONSE_PAGE && g_usb_data_resp.valid == 0U) {
+                    need_page_request = true;
+                }
             }
         }
 
-        if (now - last_request >= REPORT_REQUEST_PERIOD_MS || current_page != g_usb_data_report.page) {
+        uint8_t target_page = g_usb_data_report.page;
+        uint8_t target_item = g_usb_data_report.item_idx;
+        if (now - last_request >= REPORT_REQUEST_PERIOD_MS ||
+            current_page != target_page ||
+            current_item != target_item ||
+            need_page_request == true) {
             memset(tx_frame.payload, 0, sizeof(tx_frame.payload));
-            if (now - last_version_report >= pdMS_TO_TICKS(30000U)) {
+            if (g_usb_data_resp.valid != 0U &&
+                current_page == target_page &&
+                current_item == target_item &&
+                now - last_version_report >= pdMS_TO_TICKS(30000U)) {
                 tx_frame.type = USB_DATA_TYPE_SET;
                 tx_frame.length = sizeof(version_report);
                 memcpy(tx_frame.payload, &version_report, sizeof(version_report));
@@ -230,7 +296,9 @@ __NO_RETURN void usb_task(void *args)
             } else {
                 tx_frame.type = USB_DATA_TYPE_REQUEST;
                 tx_frame.length = sizeof(g_usb_data_report);
+                taskENTER_CRITICAL();
                 memcpy(tx_frame.payload, &g_usb_data_report, sizeof(g_usb_data_report));
+                taskEXIT_CRITICAL();
             }
             tx_frame.crc8 = calc_crc8(tx_frame.payload, tx_frame.length);
 
@@ -238,7 +306,8 @@ __NO_RETURN void usb_task(void *args)
             custom_hid_report_send(&usbd_custom_hid, (uint8_t *)&tx_frame, sizeof(tx_frame));
             taskEXIT_CRITICAL();
             last_request = now;
-            current_page = g_usb_data_report.page;
+            current_page = target_page;
+            current_item = target_item;
         }
 
         vTaskDelayUntil(&last_tick, pdMS_TO_TICKS(10));

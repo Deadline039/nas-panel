@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/sstallion/go-hid"
@@ -162,7 +164,34 @@ func (s *Service) open() (*hid.Device, *hid.DeviceInfo, error) {
 	return device, info, nil
 }
 
-func (s *Service) serve(ctx context.Context, device *hid.Device) error {
+type hidReadWriter interface {
+	ReadWithTimeout(p []byte, timeout time.Duration) (int, error)
+	Write(p []byte) (int, error)
+}
+
+func isInterruptedHIDCall(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, syscall.EINTR) {
+		return true
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "interrupted system call") ||
+		strings.Contains(message, strings.ToLower(syscall.EINTR.Error()))
+}
+
+func writeHIDReport(ctx context.Context, device hidReadWriter, output []byte) (int, error) {
+	for attempt := 0; attempt < 3; attempt++ {
+		n, err := device.Write(output)
+		if err == nil || !isInterruptedHIDCall(err) || ctx.Err() != nil {
+			return n, err
+		}
+	}
+	return device.Write(output)
+}
+
+func (s *Service) serve(ctx context.Context, device hidReadWriter) error {
 	input := make([]byte, FrameSize)
 	writeFailures := 0
 	for ctx.Err() == nil {
@@ -171,19 +200,26 @@ func (s *Service) serve(ctx context.Context, device *hid.Device) error {
 			return errFirmwareMaintenance
 		}
 		n, err := device.ReadWithTimeout(input, time.Second)
-		if errors.Is(err, hid.ErrTimeout) {
+		if errors.Is(err, hid.ErrTimeout) || isInterruptedHIDCall(err) {
 			continue
 		}
 		if err != nil {
 			return fmt.Errorf("read report: %w", err)
 		}
 		if n != FrameSize {
-			s.setProtocolError(fmt.Errorf("input report size %d", n))
+			sizeErr := fmt.Errorf("input report size %d", n)
+			s.setProtocolError(sizeErr)
+			if s.logger != nil {
+				s.logger.Warn("ignore malformed panel report", "error", sizeErr)
+			}
 			continue
 		}
 		request, err := DecodeRequest(input[:n])
 		if err != nil {
 			s.setProtocolError(err)
+			if s.logger != nil {
+				s.logger.Warn("ignore invalid panel report", "error", err)
+			}
 			continue
 		}
 		if request.Type == FrameRequest {
@@ -227,11 +263,14 @@ func (s *Service) serve(ctx context.Context, device *hid.Device) error {
 		}
 		output := make([]byte, FrameSize+1)
 		copy(output[1:], frame[:])
-		n, err = device.Write(output)
+		n, err = writeHIDReport(ctx, device, output)
 		if err != nil {
 			writeFailures++
 			writeErr := fmt.Errorf("write report: %w", err)
 			s.setProtocolError(writeErr)
+			if s.logger != nil {
+				s.logger.Warn("panel write failed", "attempt", writeFailures, "error", writeErr)
+			}
 			if writeFailures >= 3 {
 				return writeErr
 			}
@@ -241,6 +280,9 @@ func (s *Service) serve(ctx context.Context, device *hid.Device) error {
 			writeFailures++
 			writeErr := fmt.Errorf("output report size %d, want %d", n, len(output))
 			s.setProtocolError(writeErr)
+			if s.logger != nil {
+				s.logger.Warn("panel short write", "attempt", writeFailures, "error", writeErr)
+			}
 			if writeFailures >= 3 {
 				return writeErr
 			}

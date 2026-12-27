@@ -209,7 +209,8 @@ static void ui_handle_keys(TickType_t now)
  */
 static void ui_update_totals(const usb_data_resp_t *response)
 {
-    if (response->valid == 0U || response->type != 0U || response->data == NULL) {
+    if (response->valid == 0U || response->type != USB_DATA_RESPONSE_PAGE ||
+        response->page_set != ui_state.page || response->data == NULL) {
         return;
     }
     switch (ui_state.page) {
