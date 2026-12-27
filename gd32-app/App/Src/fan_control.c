@@ -174,10 +174,18 @@ __NO_RETURN static void fan_ctrl_task(void *args)
     (void)args;
     TickType_t wake_tick = xTaskGetTickCount();
     while (1) {
-        fan_cpu_set(fan_ctrl_percent(fan_percent_table[FAN_CURVE_CPU],
-                                     g_usb_data_resp.cpu_temperature));
-        fan_hdd_set(fan_ctrl_percent(fan_percent_table[FAN_CURVE_HDD],
-                                     g_usb_data_resp.hdd_temperature));
+        if (usb_data_is_available() == true) {
+            fan_cpu_set(fan_ctrl_percent(fan_percent_table[FAN_CURVE_CPU],
+                                         g_usb_data_resp.cpu_temperature));
+            fan_hdd_set(fan_ctrl_percent(fan_percent_table[FAN_CURVE_HDD],
+                                         g_usb_data_resp.hdd_temperature));
+        } else if (pwr_get_state() == true) {
+            fan_cpu_set(100U);
+            fan_hdd_set(100U);
+        } else {
+            fan_cpu_set(0U);
+            fan_hdd_set(0U);
+        }
         vTaskDelayUntil(&wake_tick, FAN_CONTROL_PERIOD_MS);
     }
 }
