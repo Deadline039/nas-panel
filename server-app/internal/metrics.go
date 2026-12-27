@@ -108,6 +108,7 @@ type Collector struct {
 	physicalNet map[string]struct{}
 	lastNetScan time.Time
 	smart       map[string]smartResult
+	powerStates map[string]bool
 	lastSMART   time.Time
 	diskIDs     map[string]string
 	logger      *slog.Logger
@@ -119,13 +120,21 @@ func NewCollector(logger *slog.Logger) *Collector {
 		previousNet: make(map[string]networkSample),
 		physicalNet: make(map[string]struct{}),
 		smart:       make(map[string]smartResult),
+		powerStates: make(map[string]bool),
 		logger:      logger,
 	}
 }
 
-// Run samples immediately and then every two seconds until cancellation.
+// Run samples immediately, polls disk power state every second concurrently, and refreshes host metrics every two seconds.
 func (c *Collector) Run(ctx context.Context) {
 	c.sample(ctx)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		c.runPowerMonitor(ctx)
+	}()
+	defer wg.Wait()
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -134,6 +143,28 @@ func (c *Collector) Run(ctx context.Context) {
 			return
 		case <-ticker.C:
 			c.sample(ctx)
+		}
+	}
+}
+
+// runPowerMonitor checks disk active/standby power state concurrently once per second.
+func (c *Collector) runPowerMonitor(ctx context.Context) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			c.mu.RLock()
+			devices := make([]string, 0, len(c.snapshot.Disks))
+			for _, storage := range c.snapshot.Disks {
+				devices = append(devices, storage.Path)
+			}
+			c.mu.RUnlock()
+			if len(devices) > 0 {
+				c.refreshPowerStates(ctx, devices)
+			}
 		}
 	}
 }
@@ -261,12 +292,18 @@ func (c *Collector) linuxPhysicalDisks(
 		previousID, existed := c.diskIDs[device.path]
 		if !existed || previousID != currentIDs[device.path] {
 			delete(c.smart, device.path)
+			c.mu.Lock()
+			delete(c.powerStates, device.path)
+			c.mu.Unlock()
 			c.lastSMART = time.Time{}
 		}
 	}
 	for path := range c.diskIDs {
 		if _, exists := currentIDs[path]; !exists {
 			delete(c.smart, path)
+			c.mu.Lock()
+			delete(c.powerStates, path)
+			c.mu.Unlock()
 		}
 	}
 	c.diskIDs = currentIDs
@@ -322,6 +359,11 @@ func (c *Collector) linuxPhysicalDisks(
 			}
 		}
 		applySMART(&storage, c.smart[device.path])
+		c.mu.RLock()
+		if standby, known := c.powerStates[device.path]; known {
+			storage.Standby = standby
+		}
+		c.mu.RUnlock()
 		result = append(result, storage)
 	}
 	return result
@@ -363,10 +405,119 @@ func (c *Collector) mountedDisks(
 			Temperature: fallbackTemperature,
 		}
 		applySMART(&storage, c.smart[partition.Device])
+		c.mu.RLock()
+		if standby, known := c.powerStates[partition.Device]; known {
+			storage.Standby = standby
+		}
+		c.mu.RUnlock()
 		result = append(result, storage)
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Path < result[j].Path })
 	return result
+}
+
+// refreshPowerStates probes all disks concurrently and immediately patches the live snapshot.
+func (c *Collector) refreshPowerStates(ctx context.Context, devices []string) {
+	type powerProbe struct {
+		device  string
+		standby bool
+		err     error
+	}
+	seen := make(map[string]struct{}, len(devices))
+	unique := make([]string, 0, len(devices))
+	for _, device := range devices {
+		if _, exists := seen[device]; exists {
+			continue
+		}
+		seen[device] = struct{}{}
+		unique = append(unique, device)
+	}
+	results := make([]powerProbe, len(unique))
+	var wg sync.WaitGroup
+	for i, device := range unique {
+		wg.Add(1)
+		go func(idx int, dev string) {
+			defer wg.Done()
+			standby, err := readDiskPowerState(ctx, dev)
+			results[idx] = powerProbe{device: dev, standby: standby, err: err}
+		}(i, device)
+	}
+	wg.Wait()
+
+	c.mu.Lock()
+	for _, probe := range results {
+		if probe.err != nil {
+			continue
+		}
+		c.powerStates[probe.device] = probe.standby
+		for i := range c.snapshot.Disks {
+			if c.snapshot.Disks[i].Path == probe.device {
+				c.snapshot.Disks[i].Standby = probe.standby
+			}
+		}
+	}
+	c.mu.Unlock()
+}
+
+// readDiskPowerState queries only the disk power mode without waking standby or sleeping drives.
+func readDiskPowerState(parent context.Context, device string) (bool, error) {
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "smartctl", "-i", "-n", "standby", "-j", device)
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	data, commandErr := command.Output()
+	if ctx.Err() != nil {
+		return false, fmt.Errorf("smartctl power check %s: %w", device, ctx.Err())
+	}
+	return parseDiskPowerState(data, stderr.String(), commandErr)
+}
+
+// parseDiskPowerState extracts active/standby status from smartctl JSON without treating permission errors as standby.
+func parseDiskPowerState(data []byte, stderr string, commandErr error) (bool, error) {
+	if len(data) == 0 {
+		if commandErr == nil {
+			commandErr = errors.New("smartctl returned no data")
+		}
+		return false, fmt.Errorf("smartctl power check: %w; %s", commandErr, strings.TrimSpace(stderr))
+	}
+	var raw struct {
+		Smartctl struct {
+			ExitStatus int `json:"exit_status"`
+			Messages   []struct {
+				String string `json:"string"`
+			} `json:"messages"`
+		} `json:"smartctl"`
+		PowerMode struct {
+			Name string `json:"name"`
+		} `json:"power_mode"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return false, fmt.Errorf("invalid smartctl JSON: %w; stderr: %s", err, strings.TrimSpace(stderr))
+	}
+	if raw.Smartctl.ExitStatus == 2 {
+		switch raw.PowerMode.Name {
+		case "STANDBY", "STANDBY_Y", "STANDBY_Z", "SLEEP":
+			return true, nil
+		}
+		for _, message := range raw.Smartctl.Messages {
+			switch strings.TrimSpace(message.String) {
+			case "Device is in STANDBY mode, exit(2)", "Device is in SLEEP mode, exit(2)",
+				"Device is in STANDBY (OS) mode, exit(2)":
+				return true, nil
+			}
+		}
+		return false, fmt.Errorf("smartctl power check failed (exit status 2): %s", strings.TrimSpace(stderr))
+	}
+	if raw.Smartctl.ExitStatus != 0 && raw.PowerMode.Name == "" {
+		return false, fmt.Errorf("smartctl power check failed (exit status %d)", raw.Smartctl.ExitStatus)
+	}
+	switch raw.PowerMode.Name {
+	case "STANDBY", "STANDBY_Y", "STANDBY_Z", "SLEEP":
+		return true, nil
+	default:
+		return false, nil
+	}
 }
 
 // refreshSMART polls periodically, retains cached data while disks sleep, and prunes removed devices.

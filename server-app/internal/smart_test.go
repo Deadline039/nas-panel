@@ -119,3 +119,79 @@ echo '{"smartctl":{"exit_status":0},"smart_status":{"passed":true},"temperature"
 		t.Fatalf("resume: %+v", c.smart)
 	}
 }
+
+// TestParseDiskPowerState verifies active, standby, and error handling for smartctl power checks.
+func TestParseDiskPowerState(t *testing.T) {
+	tests := []struct {
+		name       string
+		data       string
+		stderr     string
+		commandErr error
+		standby    bool
+		wantErr    bool
+	}{
+		{name: "active", data: `{"smartctl":{"exit_status":0},"power_mode":{"name":"ACTIVE"}}`, standby: false},
+		{name: "idle", data: `{"smartctl":{"exit_status":0},"power_mode":{"name":"IDLE"}}`, standby: false},
+		{name: "standby exit 2", data: `{"smartctl":{"exit_status":2},"power_mode":{"name":"STANDBY"}}`, commandErr: errors.New("exit status 2"), standby: true},
+		{name: "standby message", data: `{"smartctl":{"exit_status":2,"messages":[{"string":"Device is in STANDBY (OS) mode, exit(2)"}]}}`, commandErr: errors.New("exit status 2"), standby: true},
+		{name: "permission denied", data: `{"smartctl":{"exit_status":2,"messages":[{"string":"Permission denied"}]}}`, stderr: "Permission denied", commandErr: errors.New("exit status 2"), wantErr: true},
+		{name: "empty output", data: ``, commandErr: errors.New("exit status 1"), wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseDiskPowerState([]byte(tt.data), tt.stderr, tt.commandErr)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr = %v", err, tt.wantErr)
+			}
+			if !tt.wantErr && got != tt.standby {
+				t.Fatalf("standby = %v, want %v", got, tt.standby)
+			}
+		})
+	}
+}
+
+// TestRefreshPowerStatesConcurrent verifies concurrent per-disk power checks update live snapshots without waking standby drives.
+func TestRefreshPowerStatesConcurrent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell")
+	}
+	dir := t.TempDir()
+	script := `#!/bin/sh
+if [ "$#" -ne 5 ] || [ "$1" != "-i" ] || [ "$2" != "-n" ] || [ "$3" != standby ] || [ "$4" != "-j" ]; then
+ echo "unexpected power check arguments: $*" >&2
+ exit 1
+fi
+sleep 0.2
+case "$5" in
+ /dev/sda) echo '{"smartctl":{"exit_status":2},"power_mode":{"name":"STANDBY"}}'; exit 2 ;;
+ /dev/sdb) echo '{"smartctl":{"exit_status":0},"power_mode":{"name":"ACTIVE"}}'; exit 0 ;;
+ *) echo '{"smartctl":{"exit_status":2,"messages":[{"string":"Permission denied"}]}}'; exit 2 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "smartctl"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	c := NewCollector(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)))
+	c.snapshot.Disks = []Disk{
+		{Path: "/dev/sda", Standby: false},
+		{Path: "/dev/sdb", Standby: true},
+		{Path: "/dev/sdc", Standby: true},
+	}
+	start := time.Now()
+	c.refreshPowerStates(context.Background(), []string{"/dev/sda", "/dev/sdb", "/dev/sdc"})
+	elapsed := time.Since(start)
+	if elapsed >= 500*time.Millisecond {
+		t.Fatalf("expected concurrent probes under 500ms, got %s", elapsed)
+	}
+	snap := c.Current()
+	if !snap.Disks[0].Standby {
+		t.Fatalf("/dev/sda should be standby: %+v", snap.Disks[0])
+	}
+	if snap.Disks[1].Standby {
+		t.Fatalf("/dev/sdb should be active: %+v", snap.Disks[1])
+	}
+	if !snap.Disks[2].Standby {
+		t.Fatalf("/dev/sdc should keep previous standby state on error: %+v", snap.Disks[2])
+	}
+}
