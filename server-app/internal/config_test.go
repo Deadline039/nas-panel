@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestWebPortRoundTrip 验证统一端口持久化后用于生成面板二维码。
+// TestWebPortRoundTrip verifies that the unified web port persists and feeds panel QR links.
 func TestWebPortRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	store, err := Load(path)
@@ -43,7 +43,7 @@ func TestWebPortRoundTrip(t *testing.T) {
 	}
 }
 
-// TestWebPortValidation 验证零值、越界值、小数和字符串端口不会被接受。
+// TestWebPortValidation verifies that zero, out-of-range, float, and string ports are rejected.
 func TestWebPortValidation(t *testing.T) {
 	for _, value := range []string{"0", "-1", "65536", "8080.5", `"8080"`} {
 		cfg := Default()

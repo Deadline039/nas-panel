@@ -7,12 +7,12 @@ import (
 	"time"
 )
 
-// getLEDConfig 返回灯位颜色与绑定。
+// getLEDConfig returns the LED colors and disk bindings.
 func (s *Server) getLEDConfig(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.config.Get().LED)
 }
 
-// putLEDConfig 独立保存灯配置，不覆盖其他网页设置。
+// putLEDConfig persists LED settings independently without overwriting other web settings.
 func (s *Server) putLEDConfig(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
 	var cfg LEDConfig
@@ -27,7 +27,7 @@ func (s *Server) putLEDConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, err)
 		return
 	}
-	// 检查在线硬盘的路径绑定与 UUID 绑定是否实际指向同一块磁盘。
+	// Verify that path-based and UUID-based bindings do not resolve to the same online disk.
 	seen := map[string]bool{}
 	for _, binding := range cfg.Bindings {
 		disk := diskForLEDBinding(binding, s.collector.Current().Disks)
@@ -47,7 +47,7 @@ func (s *Server) putLEDConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, cfg)
 }
 
-// testLED 发起有限时长的单通道测试，断开浏览器后也能自动结束。
+// testLED starts a time-limited single-channel test that automatically ends even if the browser disconnects.
 func (s *Server) testLED(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
 	var input struct {

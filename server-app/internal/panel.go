@@ -57,8 +57,8 @@ type Service struct {
 	ledTestState     uint8
 }
 
-// SetLEDs 设置四个双色灯：0=关闭、1=color0、2=color1、3=两个通道同时亮。
-// 状态在服务端编码成 74HC595 原始字节。
+// SetLEDs configures four dual-color LEDs: 0=off, 1=color0, 2=color1, 3=both channels on.
+// States are encoded on the server into the raw 74HC595 byte.
 func (s *Service) SetLEDs(states [4]uint8) error {
 	var encoded uint8
 	for index, state := range states {
@@ -400,7 +400,7 @@ func responseFor(request Request, snapshot Snapshot, cfg Config, build BuildInfo
 	return response
 }
 
-// panelServerVersion 使用与网页相同的构建 tag，并附带提交号。
+// panelServerVersion formats the server build tag and commit hash for display.
 func panelServerVersion(version string, commit string) string {
 	return fmt.Sprintf("%s(%s)", version, commit)
 }
@@ -491,17 +491,17 @@ func wait(ctx context.Context, duration time.Duration) bool {
 
 var errFirmwareMaintenance = errors.New("HID paused for firmware update")
 
-// configuredSerial 返回用户选择的面板，供 DFU 恢复模式筛选使用。
+// configuredSerial returns the selected panel serial used to filter DFU recovery devices.
 func (s *Service) configuredSerial() string { return s.config.Get().PanelSerial }
 
-// firmwareMode 返回升级控制状态；只向选中的面板发送重启命令。
+// firmwareMode returns maintenance state; bootloader reboot is sent only to the selected panel.
 func (s *Service) firmwareMode() (bool, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.maintenance, s.bootRequested && s.status.Serial == s.firmwareSerial
 }
 
-// suspendFirmware 停止 HID 重连，必要时让当前设备通过设置回复进入 bootloader。
+// suspendFirmware pauses HID reconnects and optionally requests the connected panel to enter bootloader mode.
 func (s *Service) suspendFirmware(ctx context.Context, boot bool, serial string) error {
 	s.mu.Lock()
 	s.maintenance = true
@@ -521,7 +521,7 @@ func (s *Service) suspendFirmware(ctx context.Context, boot bool, serial string)
 	}
 }
 
-// resumeFirmware 恢复正常 HID 连接和数据交换。
+// resumeFirmware resumes normal HID connection and data exchange.
 func (s *Service) resumeFirmware() {
 	s.mu.Lock()
 	s.bootRequested = false
@@ -530,7 +530,7 @@ func (s *Service) resumeFirmware() {
 	s.mu.Unlock()
 }
 
-// releaseHID 在句柄关闭后发布状态，避免 DFU 与 HID 同时操作设备。
+// releaseHID publishes the disconnected state after closing the handle so DFU and HID never overlap.
 func (s *Service) releaseHID(err error) {
 	s.setDisconnected(err)
 	s.mu.Lock()

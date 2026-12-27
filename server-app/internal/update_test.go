@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// TestCompareRelease 验证数值顺序和开发构建不会被误判为正式旧版。
+// TestCompareRelease verifies numeric ordering and that dev builds are not treated as outdated releases.
 func TestCompareRelease(t *testing.T) {
 	for _, tc := range []struct{ current, latest, want string }{
 		{"v0.1", "v0.2", "available"},
@@ -35,7 +35,7 @@ func TestCompareRelease(t *testing.T) {
 	}
 }
 
-// TestFetchUpdate 覆盖未发布、限流、异常数据和有效发布的响应。
+// TestFetchUpdate covers unreleased, rate-limited, malformed, and valid GitHub release responses.
 func TestFetchUpdate(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -71,7 +71,7 @@ func TestFetchUpdate(t *testing.T) {
 	}
 }
 
-// TestFetchUpdateCanceled 验证请求取消时检查及时结束。
+// TestFetchUpdateCanceled verifies canceled contexts abort update checks promptly.
 func TestFetchUpdateCanceled(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
 	defer cancel()
@@ -81,10 +81,10 @@ func TestFetchUpdateCanceled(t *testing.T) {
 	}
 }
 
-// updateTransport 为路由测试提供隔离的 GitHub 响应。
+// updateTransport provides an isolated GitHub response for route tests.
 type updateTransport struct{}
 
-// RoundTrip 校验目标并返回固定的发布数据。
+// RoundTrip validates the target URL and returns a fixed release payload.
 func (updateTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if request.URL.String() != latestReleaseAPI {
 		return nil, fmt.Errorf("unexpected URL: %s", request.URL)
@@ -92,7 +92,7 @@ func (updateTransport) RoundTrip(request *http.Request) (*http.Response, error) 
 	return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"tag_name":"v1.2.0"}`))}, nil
 }
 
-// TestUpdateRoute 验证根路径和反代前缀都能返回更新结果。
+// TestUpdateRoute verifies both root and reverse-proxy prefixes return update results.
 func TestUpdateRoute(t *testing.T) {
 	previous := http.DefaultClient
 	http.DefaultClient = &http.Client{Transport: updateTransport{}}
@@ -117,7 +117,7 @@ func TestUpdateRoute(t *testing.T) {
 	}
 }
 
-// TestFirmwareUpdateRoute 确认面板与服务器使用各自版本，离线时不使用旧版本。
+// TestFirmwareUpdateRoute confirms server and panel compare against their own versions and ignore stale versions when offline.
 func TestFirmwareUpdateRoute(t *testing.T) {
 	previous := http.DefaultClient
 	http.DefaultClient = &http.Client{Transport: updateTransport{}}

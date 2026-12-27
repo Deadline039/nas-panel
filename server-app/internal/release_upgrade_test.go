@@ -22,10 +22,10 @@ import (
 
 type releaseTransport func(*http.Request) (*http.Response, error)
 
-// RoundTrip 使用内存响应测试下载逻辑，不连接外网。
+// RoundTrip returns in-memory responses for download tests without network access.
 func (f releaseTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// TestDownloadReleaseAsset 覆盖正确摘要、损坏下载、错误来源和大小限制。
+// TestDownloadReleaseAsset covers valid digests, corrupted payloads, untrusted URLs, and size limits.
 func TestDownloadReleaseAsset(t *testing.T) {
 	data := []byte("release package")
 	sum := sha256.Sum256(data)
@@ -64,7 +64,7 @@ func TestDownloadReleaseAsset(t *testing.T) {
 	}
 }
 
-// makeServerArchive 为安全解包和回滚测试构造安装包。
+// makeServerArchive builds a tar.gz package for safe unpacking and rollback tests.
 func makeServerArchive(t *testing.T, names map[string]string, special byte) []byte {
 	t.Helper()
 	var output bytes.Buffer
@@ -92,7 +92,7 @@ func makeServerArchive(t *testing.T, names map[string]string, special byte) []by
 	return output.Bytes()
 }
 
-// TestServerArchiveRejectsUnsafeEntries 验证路径穿越和链接不能写出暂存目录。
+// TestServerArchiveRejectsUnsafeEntries verifies path traversal and links cannot escape the staging directory.
 func TestServerArchiveRejectsUnsafeEntries(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -113,7 +113,7 @@ func TestServerArchiveRejectsUnsafeEntries(t *testing.T) {
 	}
 }
 
-// TestReleaseFirmwareSelectsAPP 确认只使用 APP 镜像，不会选择 bootloader。
+// TestReleaseFirmwareSelectsAPP confirms only the APP image is extracted and never the bootloader.
 func TestReleaseFirmwareSelectsAPP(t *testing.T) {
 	image := testFirmware()
 	var data bytes.Buffer
@@ -134,7 +134,7 @@ func TestReleaseFirmwareSelectsAPP(t *testing.T) {
 	}
 }
 
-// TestServerSwapRollback 确认中途失败和启动失败都能恢复程序与网页，配置保持不变。
+// TestServerSwapRollback confirms partial and startup failures restore the binary and web UI while keeping config.
 func TestServerSwapRollback(t *testing.T) {
 	for _, partial := range []bool{false, true} {
 		root := t.TempDir()
@@ -171,7 +171,7 @@ func TestServerSwapRollback(t *testing.T) {
 	}
 }
 
-// TestUpgradeAPIGuards 验证跨站请求、非法目标和并发固件更新会被拒绝。
+// TestUpgradeAPIGuards verifies cross-site requests, invalid targets, and concurrent upgrades are rejected.
 func TestUpgradeAPIGuards(t *testing.T) {
 	server := NewServer(&Store{cfg: Default()}, nil, nil, nil, BuildInfo{Version: "v0.1"}, t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	defer server.upgrades.Close()

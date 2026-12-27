@@ -254,7 +254,7 @@ func (c *Collector) linuxPhysicalDisks(
 ) []Disk {
 	devices := physicalBlockDevices()
 	stableIDs := diskStableIDs("/dev/disk/by-id")
-	// 设备号复用时丢弃旧盘缓存；设备增减后立即刷新。
+	// Drop stale cache when a device path is reused; refresh immediately when devices are added or removed.
 	currentIDs := make(map[string]string, len(devices))
 	for _, device := range devices {
 		currentIDs[device.path] = stableIDs[device.path]
@@ -369,7 +369,7 @@ func (c *Collector) mountedDisks(
 	return result
 }
 
-// refreshSMART 定期采集，休眠时保留上次数据，并清理已移除设备的缓存。
+// refreshSMART polls periodically, retains cached data while disks sleep, and prunes removed devices.
 func (c *Collector) refreshSMART(ctx context.Context, now time.Time, devices []string) {
 	if now.Sub(c.lastSMART) < time.Minute {
 		return
@@ -393,7 +393,7 @@ func (c *Collector) refreshSMART(ctx context.Context, now time.Time, devices []s
 	c.lastSMART = now
 }
 
-// applySMART 将有效 SMART 结果及健康状态可用性应用到磁盘快照。
+// applySMART applies valid SMART metrics and health availability flags to a disk snapshot.
 func applySMART(storage *Disk, smart smartResult) {
 	storage.Standby = smart.standby
 	storage.SMARTAvailable = smart.healthKnown
@@ -423,7 +423,7 @@ func physicalBlockDevices() []physicalBlockDevice {
 		if _, err := os.Stat(filepath.Join(classPath, "device")); err != nil {
 			continue
 		}
-		// SCSI/SATA 离线设备即使仍有 sysfs 节点，也不应继续展示缓存的健康状态。
+		// Do not show cached health for offline SCSI/SATA devices even if their sysfs node still exists.
 		if state, err := os.ReadFile(filepath.Join(classPath, "device", "state")); err == nil && strings.TrimSpace(string(state)) == "offline" {
 			continue
 		}
@@ -517,7 +517,7 @@ func temperatures(ctx context.Context) (uint8, uint8) {
 	return cpuTemperature, hddTemperature
 }
 
-// readSMART 跳过待机或睡眠磁盘的 SMART 读取，并保留实际失败的诊断信息。
+// readSMART skips standby or sleeping disks and preserves diagnostics for real failures.
 func readSMART(parent context.Context, device string) (smartResult, error) {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
@@ -531,7 +531,7 @@ func readSMART(parent context.Context, device string) (smartResult, error) {
 	return parseSMART(data, stderr.String(), commandErr)
 }
 
-// parseSMART 解析结果；健康告警导致的非零退出码不应丢弃已读取的数据。
+// parseSMART parses smartctl JSON without discarding valid data on non-zero health warning exit codes.
 func parseSMART(data []byte, stderr string, commandErr error) (smartResult, error) {
 	if len(data) == 0 {
 		if commandErr == nil {
@@ -573,7 +573,7 @@ func parseSMART(data []byte, stderr string, commandErr error) (smartResult, erro
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return smartResult{}, fmt.Errorf("invalid smartctl JSON: %w; stderr: %s", err, strings.TrimSpace(stderr))
 	}
-	// 退出码 2 也可能表示权限不足，必须结合电源状态或明确的跳过消息判断。
+	// Exit code 2 can also indicate permission errors; verify power mode or explicit standby messages.
 	if raw.Smartctl.ExitStatus == 2 {
 		switch raw.PowerMode.Name {
 		case "STANDBY", "STANDBY_Y", "STANDBY_Z", "SLEEP":
@@ -592,7 +592,7 @@ func parseSMART(data []byte, stderr string, commandErr error) (smartResult, erro
 		temperature: temperature(float64(raw.Temperature.Current)),
 		hours:       clampUint32(raw.PowerOnTime.Hours),
 	}
-	// 属性 4 的原始值表示启停次数，不能使用归一化值或通电次数替代。
+	// Attribute 4 raw value tracks start/stop cycles; do not substitute normalized or power-cycle counts.
 	for _, attribute := range raw.ATAAttributes.Table {
 		if attribute.ID == 4 {
 			result.cycles = clampUint32(attribute.Raw.Value)

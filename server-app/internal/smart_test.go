@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// TestParseSMART 验证用户硬盘输出中的字段、健康告警和失败诊断。
+// TestParseSMART verifies parsed fields, health warnings, and failure diagnostics from smartctl output.
 func TestParseSMART(t *testing.T) {
 	tests := []struct {
 		name, data, stderr string
@@ -49,7 +49,7 @@ func TestParseSMART(t *testing.T) {
 	}
 }
 
-// TestSMARTStandby 验证休眠状态与权限错误不会混淆。
+// TestSMARTStandby verifies standby detection is not confused with permission errors.
 func TestSMARTStandby(t *testing.T) {
 	for _, data := range []string{
 		`{"smartctl":{"exit_status":2},"power_mode":{"name":"STANDBY"}}`,
@@ -63,7 +63,7 @@ func TestSMARTStandby(t *testing.T) {
 	}
 }
 
-// TestSMARTStandbyCache 验证实际命令参数及活动、休眠、恢复采集时的缓存行为。
+// TestSMARTStandbyCache verifies command flags and cache behavior across active, standby, and wakeup cycles.
 func TestSMARTStandbyCache(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires a POSIX shell")

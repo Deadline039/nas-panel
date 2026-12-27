@@ -252,7 +252,7 @@ void update_scr_storage(void)
 }
 
 /**
- * @brief 更新构建版本、服务器版本及二维码链接，限制字符串读取长度。
+ * @brief Update firmware build version, server version, and QR link with bounded string reads.
  */
 void update_scr_about_qrcode(void)
 {

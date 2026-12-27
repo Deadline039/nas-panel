@@ -16,7 +16,7 @@ import (
 const updateStageEnv = "NAS_PANEL_UPDATE_STAGE"
 const updateStateFile = ".nas-panel-update-status.json"
 
-// serverInstall 记录同一文件系统上的暂存及旧文件，启动失败时可恢复。
+// serverInstall tracks staged and backed-up files on the same filesystem for rollback on startup failure.
 type serverInstall struct {
 	Root        string `json:"root"`
 	Stage       string `json:"stage"`
@@ -26,7 +26,7 @@ type serverInstall struct {
 	WebMoved    bool   `json:"webMoved"`
 }
 
-// serverPackageName 按运行平台选择发行包。
+// serverPackageName selects the release archive name for the current OS and architecture.
 func serverPackageName() (string, error) {
 	osName := runtime.GOOS
 	if osName == "darwin" {
@@ -38,7 +38,7 @@ func serverPackageName() (string, error) {
 	return "nas-panel-server-" + osName + "-" + runtime.GOARCH, nil
 }
 
-// serverInstallRoot 要求程序和网页使用发行包布局，避免覆盖自定义路径。
+// serverInstallRoot requires the standard release layout to avoid overwriting arbitrary paths.
 func serverInstallRoot(webDir string) (string, error) {
 	if _, err := serverPackageName(); err != nil {
 		return "", err
@@ -73,7 +73,7 @@ func serverInstallRoot(webDir string) (string, error) {
 	return root, nil
 }
 
-// prepareServerInstall 在替换前检查权限、包内容、实际版本和动态库加载。
+// prepareServerInstall verifies write permissions, archive contents, reported version, and shared library loading before swap.
 func prepareServerInstall(ctx context.Context, root, version string, data []byte) (*serverInstall, error) {
 	stage, err := os.MkdirTemp(root, ".nas-panel-update-")
 	if err != nil {
@@ -113,7 +113,7 @@ func prepareServerInstall(ctx context.Context, root, version string, data []byte
 	return install, nil
 }
 
-// save 保存重启恢复需要的事务信息。
+// save persists transaction metadata required for rollback across restart.
 func (p *serverInstall) save() error {
 	data, err := json.Marshal(p)
 	if err != nil {
@@ -122,7 +122,7 @@ func (p *serverInstall) save() error {
 	return os.WriteFile(filepath.Join(p.Stage, "transaction.json"), data, 0o600)
 }
 
-// swap 替换程序和网页；任一步失败均恢复已移动的旧文件。
+// swap replaces the binary and web UI, restoring any moved files on failure.
 func (p *serverInstall) swap() error {
 	if err := os.Rename(filepath.Join(p.Root, "nas-panel-server"), filepath.Join(p.Stage, "old-server")); err != nil {
 		return err
@@ -148,7 +148,7 @@ func (p *serverInstall) targetName() string {
 	return p.Target
 }
 
-// rollback 恢复程序及网页，保留配置和统计数据。
+// rollback restores the previous binary and web UI while preserving config and statistics.
 func (p *serverInstall) rollback(cause error) error {
 	var failures []error
 	if p.WebMoved {
@@ -173,7 +173,7 @@ func (p *serverInstall) rollback(cause error) error {
 	return os.RemoveAll(p.Stage)
 }
 
-// restart 应用暂存文件后原地重启，保留 PID、参数、工作目录和 systemd 服务身份。
+// restart applies staged files and restarts in place, preserving PID, arguments, working directory, and systemd identity.
 func (p *serverInstall) restart() error {
 	err := p.swap()
 	if err == nil {
@@ -187,7 +187,7 @@ func (p *serverInstall) restart() error {
 	return replaceServerProcess(filepath.Join(p.Root, "nas-panel-server"))
 }
 
-// startupInstall 从内部重启环境恢复事务，仅接受当前安装目录的暂存目录。
+// startupInstall recovers a pending transaction from the internal environment variable within the install root.
 func startupInstall() (*serverInstall, error) {
 	stage := os.Getenv(updateStageEnv)
 	if stage == "" {
@@ -215,18 +215,18 @@ func startupInstall() (*serverInstall, error) {
 	return &p, nil
 }
 
-// complete 在新服务成功监听后记录成功并清理备份。
+// complete records success and removes backups once the new server starts listening.
 func (p *serverInstall) complete() error {
 	if err := saveReleaseUpgradeStatus(p.Root, ReleaseUpgradeStatus{Target: p.targetName(), Version: p.Version, Stage: "complete"}); err != nil {
 		return err
 	}
 	os.Unsetenv(updateStageEnv)
-	// 成功后清理失败不影响运行，保留备份便于人工检查。
+	// Cleanup failure after success does not affect runtime; retain backup for manual inspection.
 	_ = os.RemoveAll(p.Stage)
 	return nil
 }
 
-// saveReleaseUpgradeStatus 原子保存升级结果，供重启后的网页查询。
+// saveReleaseUpgradeStatus atomically persists upgrade status for the web UI after restart.
 func saveReleaseUpgradeStatus(root string, state ReleaseUpgradeStatus) error {
 	data, err := json.Marshal(state)
 	if err != nil {

@@ -125,10 +125,10 @@ static bool usb_data_check(usb_data_frame_t *frame, uint32_t sequence)
 }
 
 /**
- * @brief 校验服务器对固件版本 SET 报告的确认。
- * @param frame 服务器回复帧。
- * @param sequence 当前报告序号。
- * @return 确认帧合法时返回 true。
+ * @brief Validate the server acknowledgement for a firmware version SET report.
+ * @param frame Response frame received from the server.
+ * @param sequence Expected report sequence number.
+ * @return True if the acknowledgement frame is valid.
  */
 static bool usb_version_ack_valid(usb_data_frame_t *frame, uint32_t sequence)
 {
@@ -165,8 +165,8 @@ static void sample_power_fan(usb_data_report_t *report)
 }
 
 /**
- * @brief 每秒请求页面数据，定期上报固件版本，将有效回复发布到界面并原样输出 LED 字节。
- * @param args 未使用的任务参数。
+ * @brief Request page data every second, periodically report firmware version, publish valid responses to the UI, and output the LED byte as-is.
+ * @param args Unused task argument.
  */
 __NO_RETURN void usb_task(void *args)
 {
@@ -200,8 +200,8 @@ __NO_RETURN void usb_task(void *args)
         .version = BUILD_VERSION,
         .commit = BUILD_HASH
     };
-    _Static_assert(sizeof(BUILD_VERSION) <= 30U, "固件版本超过协议长度");
-    _Static_assert(sizeof(BUILD_HASH) <= 9U, "提交号超过协议长度");
+    _Static_assert(sizeof(BUILD_VERSION) <= 30U, "Firmware version exceeds protocol length");
+    _Static_assert(sizeof(BUILD_HASH) <= 9U, "Commit hash exceeds protocol length");
 
     while (1) {
         TickType_t now = xTaskGetTickCount();

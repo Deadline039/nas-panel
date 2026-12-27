@@ -100,7 +100,7 @@ type AboutPayload struct {
 	ServerVersion string
 }
 
-// Response 包含公共温度、LED 状态，以及页面或设置数据。
+// Response contains shared temperatures, LED state, and either page or setting data.
 type Response struct {
 	Type           uint8
 	Page           uint8
@@ -108,7 +108,7 @@ type Response struct {
 	SettingData    []byte
 	CPUTemperature uint8
 	HDDTemperature uint8
-	LEDState       uint8 // 每个双色灯占两位：bit 2*n 为红色，bit 2*n+1 为蓝色。
+	LEDState       uint8 // Two bits per dual-color LED: bit 2*n is red, bit 2*n+1 is blue.
 	Overview       OverviewPayload
 	Network        NetworkPayload
 	Storage        StoragePayload
@@ -175,7 +175,7 @@ func DecodeRequest(frame []byte) (Request, error) {
 	return request, nil
 }
 
-// EncodeResponse 编码页面或设置回复，每帧公共前缀都包含 LED 状态字节。
+// EncodeResponse encodes a page or setting reply with the LED state byte in the shared prefix.
 func EncodeResponse(sequence uint32, response Response) ([FrameSize]byte, error) {
 	var frame [FrameSize]byte
 	payload := make([]byte, 0, PayloadSize)
@@ -291,7 +291,7 @@ func appendString(dst []byte, value string, size int) []byte {
 	return dst
 }
 
-// decodeVersionString 校验固定宽度、以零结尾的版本报告字符串。
+// decodeVersionString validates a fixed-width, NUL-terminated version report string.
 func decodeVersionString(data []byte) (string, error) {
 	end := bytes.IndexByte(data, 0)
 	if end <= 0 || !utf8.Valid(data[:end]) {

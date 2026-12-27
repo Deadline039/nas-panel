@@ -39,14 +39,14 @@ OF SUCH DAMAGE.
 #include "dfu_mem.h"
 #include "inter_flash_if.h"
 
-#define USBD_CFG_MAX_NUM                  1U
-#define USBD_ITF_MAX_NUM                  1U
-#define USB_STR_DESC_MAX_SIZE             64U
+#define USBD_CFG_MAX_NUM      1U
+#define USBD_ITF_MAX_NUM      1U
+#define USB_STR_DESC_MAX_SIZE 64U
 
-#define DFU_MAX_ALT_ITF_NUM               1U
-#define STR_IDX_ALT_ITF0                  5U
+#define DFU_MAX_ALT_ITF_NUM   1U
+#define STR_IDX_ALT_ITF0      5U
 
-#define USBD_DFU_INTERFACE                0U
+#define USBD_DFU_INTERFACE    0U
 
 /* USB feature -- Self Powered */
 /* #define USBD_SELF_POWERED */
@@ -54,36 +54,36 @@ OF SUCH DAMAGE.
 /* USB user string supported */
 #define USB_SUPPORT_USER_STRING_DESC
 
-#define MAX_USED_MEMORY_MEDIA             1U
+#define MAX_USED_MEMORY_MEDIA   1U
 
 /* DFU maximum data packet size */
-#define TRANSFER_SIZE                     2048U
+#define TRANSFER_SIZE           2048U
 
 /* memory address from where user application will be loaded, which represents 
    the dfu code protected against write and erase operations.*/
-#define APP_LOADED_ADDR                   0x08008000U
+#define APP_LOADED_ADDR         0x08008000U
 
 /* Make sure the corresponding memory where the DFU code should not be loaded
    cannot be erased or overwritten by DFU application. */
-#define IS_PROTECTED_AREA(addr)  (uint8_t)((((addr) >= 0x08000000) && ((addr) < (APP_LOADED_ADDR)))? 1 : 0)
+#define IS_PROTECTED_AREA(addr) (uint8_t)((((addr) >= 0x08000000) && ((addr) < (APP_LOADED_ADDR))) ? 1 : 0)
 
 /* DFU endpoint define */
-#define DFU_IN_EP                          EP_IN(0)
-#define DFU_OUT_EP                         EP_OUT(0)
+#define DFU_IN_EP               EP_IN(0)
+#define DFU_OUT_EP              EP_OUT(0)
 
-#define EP0_TX_ADDR                        0x10U
-#define EP0_RX_ADDR                        0x50U
+#define EP0_TX_ADDR             0x10U
+#define EP0_RX_ADDR             0x50U
 
 /* Endpoint count used by the DFU device */
-#define EP_COUNT                           (1U)
+#define EP_COUNT                (1U)
 
 /* Base address of the allocation buffer, used for buffer descriptor table and packet memory */
-#define BTABLE_OFFSET                      (0x0000U)
+#define BTABLE_OFFSET           (0x0000U)
 
-#define USB_STRING_COUNT                   6U
+#define USB_STRING_COUNT        6U
 
-#define USB_PULLUP                         GPIOA
-#define USB_PULLUP_PIN                     GPIO_PIN_8
-#define RCU_PULLUP                         RCU_GPIOA
+#define USB_PULLUP              GPIOA
+#define USB_PULLUP_PIN          GPIO_PIN_8
+#define RCU_PULLUP              RCU_GPIOA
 
 #endif /* USBD_CONF_H */

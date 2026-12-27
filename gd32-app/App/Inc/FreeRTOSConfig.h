@@ -121,7 +121,7 @@ extern uint32_t SystemCoreClock;
 #define configSUPPORT_DYNAMIC_ALLOCATION          1
 
 //  <o>Total heap memory size [byte] <0-65535>
-#define configTOTAL_HEAP_SIZE                     ((size_t)(10 * 1024) )
+#define configTOTAL_HEAP_SIZE                     ((size_t)(10 * 1024))
 
 //  <q>User manually allocates FreeRTOS memory heap
 //  <i> Default: 0
@@ -246,17 +246,17 @@ extern uint32_t FreeRTOSRunTimeTicks;
 #define configLIBRARY_LOWEST_INTERRUPT_PRIORITY      15 /* Lowest interrupt priority */
 /* Highest interrupt priority that FreeRTOS can manage */
 #define configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY 5
-#define configKERNEL_INTERRUPT_PRIORITY                                        \
+#define configKERNEL_INTERRUPT_PRIORITY \
     (configLIBRARY_LOWEST_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))
-#define configMAX_SYSCALL_INTERRUPT_PRIORITY                                   \
+#define configMAX_SYSCALL_INTERRUPT_PRIORITY \
     (configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))
-#define configMAX_API_CALL_INTERRUPT_PRIORITY                                  \
+#define configMAX_API_CALL_INTERRUPT_PRIORITY \
     configMAX_SYSCALL_INTERRUPT_PRIORITY
 
 /* Assertion */
 #if 0
-#define configASSERT(x)                                                        \
-    if ((x) == 0)                                                              \
+#define configASSERT(x) \
+    if ((x) == 0)       \
     vAssertCalled(__FILE__, __LINE__)
 #endif
 

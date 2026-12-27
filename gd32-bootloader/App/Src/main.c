@@ -22,7 +22,6 @@ usb_dev usb_dfu;
  */
 int main(void)
 {
-
     nvic_priority_group_set(NVIC_PRIGROUP_PRE4_SUB0);
     delay_init();
     systick_config();

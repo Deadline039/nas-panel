@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-// testFirmware 返回仅供离线测试的合法向量和占位数据。
+// testFirmware returns a minimal valid vector table and placeholder bytes for offline tests.
 func testFirmware() []byte {
 	image := make([]byte, 32)
 	binary.LittleEndian.PutUint32(image, 0x20018000)
@@ -28,7 +28,7 @@ func testFirmware() []byte {
 	return image
 }
 
-// TestFirmwareValidation 覆盖容量、栈对齐、Thumb 位及写入地址限制。
+// TestFirmwareValidation covers size limits, stack alignment, Thumb bit, and flash address checks.
 func TestFirmwareValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -51,7 +51,7 @@ func TestFirmwareValidation(t *testing.T) {
 	}
 }
 
-// TestFirmwarePackage 与现有 Python DFU 工具生成的完整文件摘要交叉验证。
+// TestFirmwarePackage cross-checks the SHA256 digest against the Python DFU tool output.
 func TestFirmwarePackage(t *testing.T) {
 	got := fmt.Sprintf("%x", sha256.Sum256(firmwarePackage(testFirmware())))
 	if got != "085f7a2cf625aa0d2584078d15bd726e0c11315f963d967528e45ffd36ba36fc" {
@@ -59,7 +59,7 @@ func TestFirmwarePackage(t *testing.T) {
 	}
 }
 
-// TestBootloaderCommand 验证只有无附加数据的设置命令能够进入升级模式。
+// TestBootloaderCommand verifies that only a payloadless setting command triggers bootloader entry.
 func TestBootloaderCommand(t *testing.T) {
 	frame, err := EncodeResponse(42, Response{Type: ResponseSetting, Setting: SettingBootloader})
 	if err != nil {
@@ -73,7 +73,7 @@ func TestBootloaderCommand(t *testing.T) {
 	}
 }
 
-// TestSelectDFUTarget 拒绝多设备歧义、重复序列号和其他面板。
+// TestSelectDFUTarget rejects multi-device ambiguity, duplicate serials, and mismatched panels.
 func TestSelectDFUTarget(t *testing.T) {
 	for _, tc := range []struct {
 		devices     []string
@@ -100,17 +100,17 @@ type fakeFirmwarePanel struct {
 	seen      time.Time
 }
 
-// Status 返回模拟面板的线程安全状态。
+// Status returns a thread-safe snapshot of the simulated panel.
 func (p *fakeFirmwarePanel) Status() Status {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return Status{Connected: p.connected, Serial: "A", LastSeen: p.seen}
 }
 
-// configuredSerial 为测试固定选择目标面板。
+// configuredSerial pins the target panel serial for tests.
 func (p *fakeFirmwarePanel) configuredSerial() string { return "A" }
 
-// suspendFirmware 模拟 APP 到 DFU 的转换。
+// suspendFirmware simulates transitioning from APP mode to DFU mode.
 func (p *fakeFirmwarePanel) suspendFirmware(_ context.Context, boot bool, _ string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -120,7 +120,7 @@ func (p *fakeFirmwarePanel) suspendFirmware(_ context.Context, boot bool, _ stri
 	return nil
 }
 
-// resumeFirmware 模拟有效 HID 通信恢复。
+// resumeFirmware simulates restoring valid HID communication.
 func (p *fakeFirmwarePanel) resumeFirmware() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -129,7 +129,7 @@ func (p *fakeFirmwarePanel) resumeFirmware() {
 	p.seen = time.Now()
 }
 
-// TestFirmwareWorkflow 验证两步下载、设备选择、文件清理、失败恢复与并发拒绝。
+// TestFirmwareWorkflow verifies two-step download, device selection, cleanup, failure recovery, and concurrency rejection.
 func TestFirmwareWorkflow(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		p := &fakeFirmwarePanel{connected: true}
@@ -217,7 +217,7 @@ func TestFirmwareWorkflow(t *testing.T) {
 	}
 }
 
-// TestFirmwareProgress 验证拆分的进度输出及日志上限。
+// TestFirmwareProgress verifies chunked progress parsing and log truncation limits.
 func TestFirmwareProgress(t *testing.T) {
 	u := NewFirmwareUpdater(nil)
 	defer u.Close()
@@ -233,7 +233,7 @@ func TestFirmwareProgress(t *testing.T) {
 	}
 }
 
-// TestFirmwareOutputCarriageReturn 保留进度行的最新内容，不将终端刷新写成多行日志。
+// TestFirmwareOutputCarriageReturn keeps only the latest progress line instead of appending terminal refreshes.
 func TestFirmwareOutputCarriageReturn(t *testing.T) {
 	u := NewFirmwareUpdater(nil)
 	defer u.Close()
@@ -248,7 +248,7 @@ func TestFirmwareOutputCarriageReturn(t *testing.T) {
 	}
 }
 
-// TestFirmwareUploadAPI 验证反代路由、缺依赖、非法文件及跨站请求不会启动升级。
+// TestFirmwareUploadAPI verifies reverse-proxy routing, missing tools, invalid files, and cross-site upload rejection.
 func TestFirmwareUploadAPI(t *testing.T) {
 	cfg := Default()
 	cfg.BasePath = "/panel"
@@ -285,7 +285,7 @@ func TestFirmwareUploadAPI(t *testing.T) {
 	}
 }
 
-// TestFirmwareReconnect 不接受其他设备、旧回复或未连接状态。
+// TestFirmwareReconnect rejects other devices, stale replies, and disconnected panels.
 func TestFirmwareReconnect(t *testing.T) {
 	now := time.Now()
 	for _, tc := range []struct {

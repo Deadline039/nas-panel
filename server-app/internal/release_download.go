@@ -22,7 +22,7 @@ import (
 const releaseDownloadLimit = 128 << 20
 const releaseExpandedLimit = 256 << 20
 
-// releaseAsset 为固定项目正式 Release 中的下载附件。
+// releaseAsset represents a downloadable asset attached to the official GitHub Release.
 type releaseAsset struct {
 	Name   string `json:"name"`
 	URL    string `json:"browser_download_url"`
@@ -30,7 +30,7 @@ type releaseAsset struct {
 	Digest string `json:"digest"`
 }
 
-// downloadReleaseAsset 限制来源、大小与下载时间，并核对 GitHub 提供的 SHA256。
+// downloadReleaseAsset enforces source URL, size, and timeout limits and verifies the GitHub SHA256 digest.
 func downloadReleaseAsset(ctx context.Context, client *http.Client, release UpdateResult, name string) ([]byte, error) {
 	var selected *releaseAsset
 	for i := range release.Assets {
@@ -87,7 +87,7 @@ func downloadReleaseAsset(ctx context.Context, client *http.Client, release Upda
 	return data, nil
 }
 
-// releaseFirmware 只提取 APP 镜像，拒绝重复条目、符号链接和超大固件。
+// releaseFirmware extracts only the APP image and rejects duplicate entries, symlinks, and oversized files.
 func releaseFirmware(data []byte) ([]byte, error) {
 	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -117,7 +117,7 @@ func releaseFirmware(data []byte) ([]byte, error) {
 	return image, nil
 }
 
-// unpackServerRelease 仅展开发行包中的程序和网页，拒绝穿越路径、链接及解压炸弹。
+// unpackServerRelease extracts only the server binary and web assets, rejecting traversal paths, links, and zip bombs.
 func unpackServerRelease(data []byte, directory, packageName string) error {
 	compressed, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {

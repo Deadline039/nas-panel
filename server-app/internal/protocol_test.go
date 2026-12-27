@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestLEDResponsePrefix 验证所有回复都携带原始 LED 字节且纳入长度与 CRC。
+// TestLEDResponsePrefix verifies that every response includes the raw LED byte within length and CRC.
 func TestLEDResponsePrefix(t *testing.T) {
 	responses := []Response{
 		{Page: PageOverview}, {Page: PageNetwork}, {Page: PageStorage},
@@ -36,7 +36,7 @@ func TestLEDResponsePrefix(t *testing.T) {
 	}
 }
 
-// TestSetLEDs 验证四灯编码顺序以及非法状态不会部分更新。
+// TestSetLEDs verifies four-LED bit ordering and that invalid states do not partially update state.
 func TestSetLEDs(t *testing.T) {
 	s := &Service{}
 	if err := s.SetLEDs([4]uint8{0, 1, 2, 3}); err != nil {
@@ -56,7 +56,7 @@ func TestSetLEDs(t *testing.T) {
 	}
 }
 
-// TestFirmwareVersionReport 验证独立 SET 命令及损坏数据的拒绝行为。
+// TestFirmwareVersionReport verifies the standalone SET command and rejection of malformed payloads.
 func TestFirmwareVersionReport(t *testing.T) {
 	frame := make([]byte, FrameSize)
 	frame[0], frame[1], frame[10] = Version, FrameSet, SettingFirmwareVersion

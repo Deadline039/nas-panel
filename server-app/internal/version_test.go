@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestPanelBuildVersion 验证面板使用关于页的构建版本，不再从设置读取版本。
+// TestPanelBuildVersion verifies the panel uses the About build version rather than reading from settings.
 func TestPanelBuildVersion(t *testing.T) {
 	for _, version := range []string{"v0.1", "v1.2.3", "dev"} {
 		response := responseFor(Request{Page: PageAbout}, Snapshot{}, Default(), BuildInfo{Version: version, Commit: "12345678"})

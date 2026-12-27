@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// diskStableIDs 仅读取 udev 已创建的整盘标识链接，不读取设备内容或唤醒磁盘。
+// diskStableIDs reads only whole-disk identity symlinks created by udev without reading or waking disks.
 func diskStableIDs(directory string) map[string]string {
 	ids := make(map[string]string)
 	ranks := make(map[string]int)

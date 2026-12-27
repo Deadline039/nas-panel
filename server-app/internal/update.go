@@ -15,13 +15,13 @@ import (
 const releasesURL = "https://github.com/Deadline039/nas-panel/releases"
 const latestReleaseAPI = "https://api.github.com/repos/Deadline039/nas-panel/releases/latest"
 
-// TargetUpdateResult 记录单个端（服务端或 GD32 固件）的版本对比状态。
+// TargetUpdateResult records the comparison status for a single component (server or GD32 firmware).
 type TargetUpdateResult struct {
 	State          string `json:"state"`
 	CurrentVersion string `json:"currentVersion"`
 }
 
-// UpdateResult 表示正式发布版本的检查结果，开发构建不推断版本先后。
+// UpdateResult represents the latest stable release check; dev builds do not infer ordering.
 type UpdateResult struct {
 	State          string              `json:"state"`
 	CurrentVersion string              `json:"currentVersion"`
@@ -43,7 +43,7 @@ func (s *Server) currentGD32Version() string {
 	return status.FirmwareVersion
 }
 
-// checkUpdate 按需检查更新，独立于系统采集和 HID 请求处理。
+// checkUpdate checks for updates on demand independently of metric collection and HID traffic.
 func (s *Server) checkUpdate(writer http.ResponseWriter, request *http.Request) {
 	ctx, cancel := context.WithTimeout(request.Context(), 8*time.Second)
 	defer cancel()
@@ -89,7 +89,7 @@ func (s *Server) checkUpdate(writer http.ResponseWriter, request *http.Request) 
 	writeJSON(writer, http.StatusOK, result)
 }
 
-// fetchUpdate 查询正式 Release；只生成固定项目下的发布链接。
+// fetchUpdate queries the latest stable GitHub Release and only builds links under the fixed repository.
 func fetchUpdate(ctx context.Context, client *http.Client, endpoint string, current string) (UpdateResult, error) {
 	result := UpdateResult{State: "unreleased", CurrentVersion: current, ReleaseURL: releasesURL}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -133,7 +133,7 @@ func fetchUpdate(ctx context.Context, client *http.Client, endpoint string, curr
 
 var releaseVersionPattern = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))?$`)
 
-// releaseVersion 解析正式版本号；拒绝 commit、预发布及带未提交修改的构建。
+// releaseVersion parses a strict release tag, rejecting commit hashes, prereleases, and dirty builds.
 func releaseVersion(value string) ([3]uint64, bool) {
 	var version [3]uint64
 	parts := releaseVersionPattern.FindStringSubmatch(value)
@@ -153,7 +153,7 @@ func releaseVersion(value string) ([3]uint64, bool) {
 	return version, true
 }
 
-// compareRelease 按数值比较版本，无法可靠比较时保留未知状态。
+// compareRelease compares versions numerically and returns unknown when either side is unparseable.
 func compareRelease(current string, latest string) string {
 	installed, currentOK := releaseVersion(current)
 	released, latestOK := releaseVersion(latest)

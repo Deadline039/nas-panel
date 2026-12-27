@@ -6,29 +6,29 @@ import (
 	"time"
 )
 
-// LEDColors 记录两个物理通道的用户校准颜色，不参与硬件位编码。
+// LEDColors stores user-calibrated colors for the two physical channels without affecting hardware bit encoding.
 type LEDColors struct {
 	Color0 string `json:"color0"`
 	Color1 string `json:"color1"`
 }
 
-// LEDBinding 将一块硬盘的三种健康状态独占绑定到一个灯位。
+// LEDBinding exclusively binds one disk's three health states to a single LED position.
 type LEDBinding struct {
 	Path    string   `json:"path"`
 	UUID    string   `json:"uuid"`
 	UseUUID bool     `json:"useUUID"`
 	States  [3]uint8 `json:"states"`
-	Standby uint8    `json:"standby"` // 0=熄灭，1=color0 闪烁，2=color1 闪烁。
+	Standby uint8    `json:"standby"` // 0=off, 1=blink color0, 2=blink color1.
 }
 
-// LEDConfig 保存四个灯位的颜色及硬盘绑定。
+// LEDConfig stores the colors and disk bindings for all four LED positions.
 type LEDConfig struct {
 	SameColors bool          `json:"sameColors"`
 	Colors     [4]LEDColors  `json:"colors"`
 	Bindings   [4]LEDBinding `json:"bindings"`
 }
 
-// defaultLEDConfig 默认不绑定硬盘，所有灯熄灭。
+// defaultLEDConfig leaves all LEDs unbound and turned off by default.
 func defaultLEDConfig() LEDConfig {
 	c := LEDConfig{SameColors: true}
 	for i := range c.Colors {
@@ -37,7 +37,7 @@ func defaultLEDConfig() LEDConfig {
 	return c
 }
 
-// normalizeLEDColors 统一颜色模式下将第一列复制到其余灯位。
+// normalizeLEDColors copies the first LED's colors to all positions when shared colors are enabled.
 func normalizeLEDColors(c *LEDConfig) {
 	if c.SameColors {
 		for i := 1; i < len(c.Colors); i++ {
@@ -46,7 +46,7 @@ func normalizeLEDColors(c *LEDConfig) {
 	}
 }
 
-// validateLEDConfig 防止重复占用灯位、硬盘及颜色组合。
+// validateLEDConfig prevents duplicate LED positions, disks, and color combinations.
 func validateLEDConfig(c LEDConfig) error {
 	validColor := map[string]bool{"red": true, "blue": true, "green": true, "yellow": true, "orange": true, "white": true, "purple": true, "cyan": true}
 	paths, ids := map[string]bool{}, map[string]bool{}
@@ -90,7 +90,7 @@ func validateLEDConfig(c LEDConfig) error {
 	return nil
 }
 
-// diskForLEDBinding UUID 模式只匹配稳定标识，禁止退回可能被其他硬盘复用的路径。
+// diskForLEDBinding matches only stable identifiers in UUID mode and never falls back to reusable device paths.
 func diskForLEDBinding(b LEDBinding, disks []Disk) *Disk {
 	var found *Disk
 	for i := range disks {
@@ -109,7 +109,7 @@ func diskForLEDBinding(b LEDBinding, disks []Disk) *Disk {
 	return found
 }
 
-// diskLEDStates 优先处理休眠显示；无绑定、离线或活动但无有效健康数据时关闭。
+// diskLEDStates prioritizes standby display and turns off unbound, offline, or unknown-health disks.
 func diskLEDStates(c LEDConfig, disks []Disk, blinkOn bool) [4]uint8 {
 	var states [4]uint8
 	usedDisks := make(map[string]bool)
@@ -132,11 +132,11 @@ func diskLEDStates(c LEDConfig, disks []Disk, blinkOn bool) [4]uint8 {
 	return states
 }
 
-// responseLEDState 每帧重新计算状态；测试只覆盖一个灯位，并在截止时间后自动恢复。
+// responseLEDState recomputes LED output per frame; test mode overrides one LED until its deadline expires.
 func (s *Service) responseLEDState(cfg LEDConfig, snapshot Snapshot, now time.Time) uint8 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// 每秒切换一次，按实际回复推进，避免请求周期与绝对时钟相位重合而不闪烁。
+	// Toggle about once per second driven by replies so polling phase never suppresses blinking.
 	if s.ledBlinkAt.IsZero() {
 		s.ledBlinkOn = true
 		s.ledBlinkAt = now
@@ -145,7 +145,7 @@ func (s *Service) responseLEDState(cfg LEDConfig, snapshot Snapshot, now time.Ti
 		s.ledBlinkAt = now
 	}
 	states := diskLEDStates(cfg, snapshot.Disks, s.ledBlinkOn)
-	// 采集线程停止更新时不能持续展示旧健康状态。
+	// Do not display stale health states if metric collection stops updating.
 	if snapshot.UpdatedAt.IsZero() || now.Sub(snapshot.UpdatedAt) > 30*time.Second {
 		states = [4]uint8{}
 	}
@@ -160,7 +160,7 @@ func (s *Service) responseLEDState(cfg LEDConfig, snapshot Snapshot, now time.Ti
 	return encoded
 }
 
-// TestLED 临时点亮指定通道，超时恢复，不修改持久配置。
+// TestLED temporarily lights a channel until timeout without modifying persisted config.
 func (s *Service) TestLED(position int, state uint8, now time.Time) error {
 	if position < 0 || position >= 4 || state > 3 {
 		return errors.New("invalid LED position or state")

@@ -22,7 +22,7 @@ type firmwarePanel interface {
 	resumeFirmware()
 }
 
-// FirmwareStatus 保存升级状态，刷新网页后仍可继续观察同一次任务。
+// FirmwareStatus stores the upgrade state so progress remains visible after page reloads.
 type FirmwareStatus struct {
 	Available bool   `json:"available"`
 	Busy      bool   `json:"busy"`
@@ -34,7 +34,7 @@ type FirmwareStatus struct {
 	Log       string `json:"log,omitempty"`
 }
 
-// FirmwareUpdater 串行运行 DFU 任务，不依赖上传请求的生命周期。
+// FirmwareUpdater serializes DFU tasks independently of the HTTP upload request lifecycle.
 type FirmwareUpdater struct {
 	mu     sync.Mutex
 	state  FirmwareStatus
@@ -46,13 +46,13 @@ type FirmwareUpdater struct {
 	run    func(context.Context, string, []string, io.Writer) error
 }
 
-// NewFirmwareUpdater 创建独立于 HTTP 请求的升级管理器。
+// NewFirmwareUpdater creates an upgrade manager independent of HTTP requests.
 func NewFirmwareUpdater(panel firmwarePanel) *FirmwareUpdater {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &FirmwareUpdater{panel: panel, ctx: ctx, cancel: cancel, lookup: exec.LookPath, run: runDFUCommand, state: FirmwareStatus{Stage: "idle"}}
 }
 
-// Close 取消并等待升级任务，避免服务退出后子进程继续写入。
+// Close cancels and waits for active upgrade tasks so subprocesses do not write after exit.
 func (u *FirmwareUpdater) Close() {
 	u.mu.Lock()
 	u.cancel()
@@ -60,7 +60,7 @@ func (u *FirmwareUpdater) Close() {
 	u.wg.Wait()
 }
 
-// Status 返回状态副本和服务器上的 DFU 工具可用性。
+// Status returns a copy of the upgrade state along with dfu-util availability.
 func (u *FirmwareUpdater) Status() FirmwareStatus {
 	u.mu.Lock()
 	result := u.state
@@ -73,7 +73,7 @@ func (u *FirmwareUpdater) Status() FirmwareStatus {
 var errFirmwareBusy = errors.New("a firmware update is already running")
 var errDFUMissing = errors.New("install dfu-util on the server and add it to PATH")
 
-// Start 先验证文件与依赖，再启动唯一的后台升级任务。
+// Start validates the image and dependencies before launching the single background upgrade task.
 func (u *FirmwareUpdater) Start(filename string, image []byte) error {
 	if strings.EqualFold(filepath.Ext(filename), ".bin") == false {
 		return errors.New("select an APP .bin file")
@@ -115,7 +115,7 @@ func (u *FirmwareUpdater) Start(filename string, image []byte) error {
 	return nil
 }
 
-// stage 切换阶段并重置当前阶段进度。
+// stage switches the active stage and resets its progress percentage.
 func (u *FirmwareUpdater) stage(stage string) {
 	u.mu.Lock()
 	u.state.Stage = stage
@@ -123,7 +123,7 @@ func (u *FirmwareUpdater) stage(stage string) {
 	u.mu.Unlock()
 }
 
-// update 执行下载及 manifest；同一设备恢复有效 HID 交换后才报告成功。
+// update downloads the image and manifest, reporting success only after valid HID traffic resumes on the same device.
 func (u *FirmwareUpdater) update(ctx context.Context, executable string, image []byte) error {
 	directory, err := os.MkdirTemp("", "nas-panel-dfu-")
 	if err != nil {
@@ -209,7 +209,7 @@ func (u *FirmwareUpdater) update(ctx context.Context, executable string, image [
 	return waitForFirmwareHID(reconnectCtx, u.panel, serial, reconnectAfter)
 }
 
-// waitForFirmwareHID 要求目标面板产生新的有效 HID 回复，不能将旧连接状态当作升级成功。
+// waitForFirmwareHID requires a new valid HID reply from the target panel instead of trusting stale state.
 func waitForFirmwareHID(ctx context.Context, panel firmwarePanel, serial string, after time.Time) error {
 	for ctx.Err() == nil {
 		status := panel.Status()
@@ -225,7 +225,7 @@ func waitForFirmwareHID(ctx context.Context, panel firmwarePanel, serial string,
 
 var dfuSerialPattern = regexp.MustCompile(`serial="([^"]*)"`)
 
-// devices 只列出本项目的 DFU target，不选择其他厂商或运行模式设备。
+// devices lists only this project's DFU targets and ignores other vendors or runtime devices.
 func (u *FirmwareUpdater) devices(ctx context.Context, executable string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
@@ -247,7 +247,7 @@ func (u *FirmwareUpdater) devices(ctx context.Context, executable string) ([]str
 	return serials, nil
 }
 
-// selectDFUTarget 严格按序列号选设备；恢复模式未指定设备时只接受唯一设备。
+// selectDFUTarget strictly matches by serial; in recovery mode with no serial, only a single device is allowed.
 func selectDFUTarget(devices []string, wanted string) (string, bool, error) {
 	if wanted == "" {
 		if len(devices) != 1 {
@@ -267,7 +267,7 @@ func selectDFUTarget(devices []string, wanted string) (string, bool, error) {
 	return wanted, matches == 1, nil
 }
 
-// runDFUCommand 不经 shell 执行固定参数，并在取消或超时时结束子进程。
+// runDFUCommand executes fixed arguments without a shell and stops the subprocess on cancellation or timeout.
 func runDFUCommand(ctx context.Context, executable string, args []string, output io.Writer) error {
 	command := exec.CommandContext(ctx, executable, args...)
 	command.Stdout = output
@@ -278,7 +278,7 @@ func runDFUCommand(ctx context.Context, executable string, args []string, output
 
 type limitedOutput struct{ text string }
 
-// Write 只保留末尾日志，避免子进程输出无限占用内存。
+// Write retains only the trailing log bytes to bound memory usage.
 func (w *limitedOutput) Write(data []byte) (int, error) {
 	w.text += string(data)
 	if len(w.text) > 8192 {
@@ -298,7 +298,7 @@ type firmwareOutput struct {
 
 var dfuProgressPattern = regexp.MustCompile(`(Erase|Download)\s*\[[^\]]*\]\s*([0-9]+)%`)
 
-// Write 收集日志并解析 dfu-util 的擦除或下载百分比，兼容分块输出及回车刷新。
+// Write collects logs and parses dfu-util erase/download percentages, handling chunked output and carriage returns.
 func (w *firmwareOutput) Write(data []byte) (int, error) {
 	u := w.updater
 	u.mu.Lock()

@@ -12,7 +12,7 @@ const (
 	firmwareMaxSize = firmwareLimit - firmwareBase
 )
 
-// validateFirmware 校验原始 APP 的大小、栈顶与复位向量，拒绝 bootloader 和旧地址镜像。
+// validateFirmware checks the raw APP size, initial stack pointer, and reset vector, rejecting bootloader or legacy-address images.
 func validateFirmware(image []byte) error {
 	if len(image) < 8 || len(image) > firmwareMaxSize {
 		return errors.New("APP BIN size must be between 8 and 1007616 bytes")
@@ -26,7 +26,7 @@ func validateFirmware(image []byte) error {
 	return nil
 }
 
-// firmwarePackage 生成与 bootloader 测试脚本相同的 DfuSe 文件，元数据先于 APP。
+// firmwarePackage builds a DfuSe package matching the bootloader test script, with metadata preceding the APP image.
 func firmwarePackage(image []byte) []byte {
 	elements := appendUint32(nil, firmwareLimit)
 	elements = appendUint32(elements, 8)

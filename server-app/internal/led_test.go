@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// TestDiskLEDMapping 验证健康映射、设备改名、离线和无 SMART 时关闭。
+// TestDiskLEDMapping verifies health mapping, device renaming, offline handling, and turning off without SMART.
 func TestDiskLEDMapping(t *testing.T) {
 	cfg := defaultLEDConfig()
 	cfg.Bindings[0] = LEDBinding{Path: "/dev/sdb", UUID: "wwn-A", UseUUID: true, States: [3]uint8{2, 3, 1}}
@@ -31,7 +31,7 @@ func TestDiskLEDMapping(t *testing.T) {
 	}
 }
 
-// TestLEDValidation 验证重复硬盘、通道颜色和状态组合的约束。
+// TestLEDValidation verifies duplicate disk, channel color, and state combination constraints.
 func TestLEDValidation(t *testing.T) {
 	base := defaultLEDConfig()
 	base.Bindings[0] = LEDBinding{Path: "/dev/sdb", UUID: "wwn-A", UseUUID: true, States: [3]uint8{2, 3, 1}}
@@ -53,7 +53,7 @@ func TestLEDValidation(t *testing.T) {
 	}
 }
 
-// TestLEDTestTimeout 验证测试覆盖、超时恢复、断连拒绝和陈旧采集熄灯。
+// TestLEDTestTimeout verifies test overrides, timeout recovery, disconnect rejection, and stale collector shutoff.
 func TestLEDTestTimeout(t *testing.T) {
 	cfg := defaultLEDConfig()
 	cfg.Bindings[0] = LEDBinding{Path: "/dev/sdb", States: [3]uint8{2, 3, 1}}
@@ -90,7 +90,7 @@ func TestLEDTestTimeout(t *testing.T) {
 	}
 }
 
-// TestLEDConfigAPI 验证独立保存、颜色跟随、持久化及重复实际硬盘拒绝。
+// TestLEDConfigAPI verifies independent saving, shared color syncing, persistence, and duplicate physical disk rejection.
 func TestLEDConfigAPI(t *testing.T) {
 	store, err := Load(filepath.Join(t.TempDir(), "config.json"))
 	if err != nil {
@@ -127,7 +127,7 @@ func TestLEDConfigAPI(t *testing.T) {
 	}
 }
 
-// TestStableDiskIDs 验证整盘稳定标识优先级及设备号变化，不读取真实硬盘。
+// TestStableDiskIDs verifies whole-disk stable identity priority and device renaming without reading real disks.
 func TestStableDiskIDs(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -164,7 +164,7 @@ func TestStableDiskIDs(t *testing.T) {
 	}
 }
 
-// TestStandbyLED 验证无缓存休眠盘、休眠优先级、闪烁、唤醒及离线关闭。
+// TestStandbyLED verifies uncached standby disks, standby priority, blinking, wakeup, and offline shutoff.
 func TestStandbyLED(t *testing.T) {
 	now := time.Now()
 	for _, mode := range []uint8{0, 1, 2} {
@@ -200,7 +200,7 @@ func TestStandbyLED(t *testing.T) {
 	}
 }
 
-// TestApplyStandbySMART 无历史健康数据也必须发布休眠状态。
+// TestApplyStandbySMART ensures standby state is published even without historical health data.
 func TestApplyStandbySMART(t *testing.T) {
 	var disk Disk
 	applySMART(&disk, smartResult{standby: true})

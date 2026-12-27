@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// ReleaseUpgradeStatus 描述下载、安装和重启任务，刷新页面后仍可查看。
+// ReleaseUpgradeStatus describes download, installation, and restart progress across page reloads.
 type ReleaseUpgradeStatus struct {
 	Busy    bool   `json:"busy"`
 	Target  string `json:"target,omitempty"`
@@ -22,7 +22,7 @@ type ReleaseUpgradeStatus struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// ReleaseUpdater 将服务端升级和两种固件升级串行化。
+// ReleaseUpdater serializes server upgrades and both firmware upgrade paths.
 type ReleaseUpdater struct {
 	mu       sync.Mutex
 	state    ReleaseUpgradeStatus
@@ -35,7 +35,7 @@ type ReleaseUpdater struct {
 	restart  func(*serverInstall) error
 }
 
-// NewReleaseUpdater 创建升级管理器，并恢复上次服务端重启后的结果。
+// NewReleaseUpdater creates an upgrade manager and restores the outcome of any prior server restart.
 func NewReleaseUpdater(server *Server) *ReleaseUpdater {
 	ctx, cancel := context.WithCancel(context.Background())
 	u := &ReleaseUpdater{server: server, ctx: ctx, cancel: cancel, client: http.DefaultClient, endpoint: latestReleaseAPI, state: ReleaseUpgradeStatus{Stage: "idle"}}
@@ -43,7 +43,7 @@ func NewReleaseUpdater(server *Server) *ReleaseUpdater {
 	return u
 }
 
-// restoreStatus 在进程启动及启动事务完成后读取持久化结果。
+// restoreStatus loads persisted upgrade results after startup and transaction completion.
 func (u *ReleaseUpdater) restoreStatus() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -63,20 +63,20 @@ func (u *ReleaseUpdater) restoreStatus() {
 	}
 }
 
-// Close 取消下载并等待任务结束，不让升级跨越服务退出。
+// Close cancels downloads and waits for background work to finish before exit.
 func (u *ReleaseUpdater) Close() { u.mu.Lock(); u.cancel(); u.mu.Unlock(); u.wg.Wait() }
 
-// Status 返回线程安全的升级状态副本。
+// Status returns a thread-safe copy of the upgrade status.
 func (u *ReleaseUpdater) Status() ReleaseUpgradeStatus {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return u.state
 }
 
-// stage 切换阶段供网页轮询。
+// stage updates the active phase for web UI polling.
 func (u *ReleaseUpdater) stage(value string) { u.mu.Lock(); u.state.Stage = value; u.mu.Unlock() }
 
-// Start 验证升级目标并后台下载，调用者不能指定任意下载地址。
+// Start validates the upgrade target and downloads in the background without accepting arbitrary URLs.
 func (u *ReleaseUpdater) Start(target, version string) error {
 	if target != "server" && target != "gd32" && target != "all" {
 		return errors.New("unknown update target")
@@ -133,7 +133,7 @@ func (u *ReleaseUpdater) Start(target, version string) error {
 	return nil
 }
 
-// StartLocalFirmware 与在线升级共享互斥入口，防止刷写途中重启服务器。
+// StartLocalFirmware shares the mutex with online upgrades to prevent restarting during flashing.
 func (u *ReleaseUpdater) StartLocalFirmware(filename string, image []byte) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -176,7 +176,7 @@ func (u *ReleaseUpdater) flashGD32AndAwaitVersion(ctx context.Context, image []b
 	}
 }
 
-// upgrade 从 GitHub 重新验证用户所选正式版本后下载并执行升级；all 模式先刷写 GD32 再原地重启服务端。
+// upgrade re-verifies the requested official release on GitHub, downloads assets, and applies the update; "all" flashes GD32 before restarting the server.
 func (u *ReleaseUpdater) upgrade(ctx context.Context, target, version string) error {
 	needServer := target == "server" || target == "all"
 	needGD32 := target == "gd32" || target == "all"
@@ -275,7 +275,7 @@ func (u *ReleaseUpdater) upgrade(ctx context.Context, target, version string) er
 	return nil
 }
 
-// sameOriginUpdate 拒绝跨站触发升级，沿用本地固件升级的访问约束。
+// sameOriginUpdate rejects cross-site update requests, matching local firmware upload guards.
 func sameOriginUpdate(request *http.Request) bool {
 	if request.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		return false
@@ -287,7 +287,7 @@ func sameOriginUpdate(request *http.Request) bool {
 	return true
 }
 
-// startReleaseUpgrade 只接受目标和已检查的版本，升级任务不绑定请求生命周期。
+// startReleaseUpgrade accepts only a target and checked version; execution is detached from the HTTP request.
 func (s *Server) startReleaseUpgrade(writer http.ResponseWriter, request *http.Request) {
 	defer request.Body.Close()
 	if !sameOriginUpdate(request) {

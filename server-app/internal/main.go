@@ -21,7 +21,7 @@ var (
 	commit  = "unknown"
 )
 
-// main 在升级后的服务启动失败时恢复旧文件并重新执行旧程序。
+// main restores the previous installation and re-execs it if an upgraded server fails to start.
 func main() {
 	pending, err := startupInstall()
 	if err != nil {
@@ -55,7 +55,7 @@ func main() {
 	}
 }
 
-// runServer 关闭 HTTP、固件任务和统计存储后才将重启计划交还主函数。
+// runServer closes HTTP, firmware tasks, and energy storage before returning any restart plan to main.
 func runServer(ready func() error) (*serverInstall, error) {
 	configPath := flag.String("config", "config.json", "configuration file path")
 	webDirectory := flag.String("web-dir", "web/dist", "built Vue application directory")

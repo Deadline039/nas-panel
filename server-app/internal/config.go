@@ -110,7 +110,7 @@ func (s *Store) Save(cfg Config) error {
 	return s.saveLocked(cfg)
 }
 
-// SaveLED 仅更新 LED 设置，避免覆盖并发保存的其他配置。
+// SaveLED updates only LED settings without overwriting other concurrent config changes.
 func (s *Store) SaveLED(led LEDConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -119,7 +119,7 @@ func (s *Store) SaveLED(led LEDConfig) error {
 	return s.saveLocked(cfg)
 }
 
-// saveLocked 在配置锁内验证并原子持久化。
+// saveLocked validates and atomically persists the configuration while holding the mutex.
 func (s *Store) saveLocked(cfg Config) error {
 	normalizeLEDColors(&cfg.LED)
 	if err := Validate(cfg); err != nil {

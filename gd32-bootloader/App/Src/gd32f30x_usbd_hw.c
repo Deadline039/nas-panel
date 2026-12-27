@@ -44,16 +44,16 @@ void rcu_config(void)
 {
     uint32_t system_clock = rcu_clock_freq_get(CK_SYS);
 
-    /* enable USB pull-up pin clock */ 
+    /* enable USB pull-up pin clock */
     rcu_periph_clock_enable(RCU_PULLUP);
 
-    if(48000000U == system_clock) {
+    if (48000000U == system_clock) {
         rcu_usb_clock_config(RCU_CKUSB_CKPLL_DIV1);
-    } else if(72000000U == system_clock) {
+    } else if (72000000U == system_clock) {
         rcu_usb_clock_config(RCU_CKUSB_CKPLL_DIV1_5);
-    } else if(96000000U == system_clock) {
+    } else if (96000000U == system_clock) {
         rcu_usb_clock_config(RCU_CKUSB_CKPLL_DIV2);
-    } else if(120000000U == system_clock) {
+    } else if (120000000U == system_clock) {
         rcu_usb_clock_config(RCU_CKUSB_CKPLL_DIV2_5);
     } else {
         /* reserved */

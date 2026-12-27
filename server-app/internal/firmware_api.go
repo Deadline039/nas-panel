@@ -8,13 +8,13 @@ import (
 	"net/url"
 )
 
-// firmwareStatus 返回升级任务和服务器 DFU 工具的可用状态。
+// firmwareStatus returns the current upgrade task state and dfu-util availability.
 func (s *Server) firmwareStatus(writer http.ResponseWriter, _ *http.Request) {
 	writer.Header().Set("Cache-Control", "no-store")
 	writeJSON(writer, http.StatusOK, s.firmware.Status())
 }
 
-// uploadFirmware 有界读取单个 BIN，校验通过后提交后台任务。
+// uploadFirmware performs a bounded read of a single BIN file and queues the background upgrade after validation.
 func (s *Server) uploadFirmware(writer http.ResponseWriter, request *http.Request) {
 	defer request.Body.Close()
 	if request.Header.Get("Sec-Fetch-Site") == "cross-site" {

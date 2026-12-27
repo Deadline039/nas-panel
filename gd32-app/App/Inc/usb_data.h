@@ -30,7 +30,7 @@ extern "C" {
 #define USB_DATA_SETTING_FIRMWARE_VERSION 2U
 #define USB_DATA_TYPE_SET                 2U
 
-/** 独立上行 SET：固件 tag 与提交号，字符串必须以零结尾。 */
+/** Upstream SET payload: firmware tag and commit hash; strings must be NUL-terminated. */
 typedef struct __attribute__((packed)) {
     uint8_t setting;
     char version[30];
@@ -59,7 +59,7 @@ typedef struct __attribute__((packed)) {
     uint8_t page_set;
     uint8_t cpu_temperature; /**< CPU temperature in degrees Celsius. */
     uint8_t hdd_temperature; /**< Highest disk temperature in degrees Celsius. */
-    uint8_t led_state;       /**< 74HC595 原始输出：bit 2*n 为第 n 个灯红色，bit 2*n+1 为蓝色。 */
+    uint8_t led_state;       /**< Raw 74HC595 output: bit 2*n is LED n red, bit 2*n+1 is blue. */
     /**< Convert to the matching usb_data_xxx_t by page, or parsing in setting */
     void *data;
 } usb_data_resp_t;
