@@ -121,7 +121,8 @@ install -m 0755 "$SCRIPT_DIR/nas-panel-server" "$INSTALL_DIR/nas-panel-server"
 rm -rf "$INSTALL_DIR/web/dist"
 install -d -m 0755 "$INSTALL_DIR/web/dist"
 cp -R "$SCRIPT_DIR/web/dist/." "$INSTALL_DIR/web/dist/"
-chown -R root:root "$INSTALL_DIR"
+# 允许运行用户原子替换程序和网页，以支持关于页的一键升级。
+chown -R "$RUN_USER:$RUN_USER" "$INSTALL_DIR"
 
 install -d -m 0755 "$SBIN_DIR"
 install -m 0755 "$SCRIPT_DIR/uninstall.sh" "$UNINSTALL_PATH"

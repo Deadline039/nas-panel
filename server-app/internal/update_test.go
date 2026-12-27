@@ -132,6 +132,8 @@ func TestFirmwareUpdateRoute(t *testing.T) {
 		{"gd32", "", "unknown", true, 200},
 		{"gd32", "v0.1", "unknown", false, 200},
 		{"server", "v0.1", "current", true, 200},
+		{"all", "v0.1", "available", true, 200},
+		{"all", "v1.2", "current", true, 200},
 		{"invalid", "", "", false, 400},
 	} {
 		panel := &Service{status: Status{Connected: tc.connected, FirmwareVersion: tc.version}}
@@ -150,6 +152,9 @@ func TestFirmwareUpdateRoute(t *testing.T) {
 		}
 		if result.State != tc.state {
 			t.Fatalf("%+v: %+v", tc, result)
+		}
+		if result.Server == nil || result.GD32 == nil {
+			t.Fatalf("%+v: missing server/gd32 breakdown: %+v", tc, result)
 		}
 	}
 }

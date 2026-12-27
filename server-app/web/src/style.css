@@ -269,6 +269,8 @@ label small { display: block; margin-top: 7px; color: var(--muted); font-size: 1
 }
 
 .update-result { color: var(--text-soft); line-height: 1.6; overflow-wrap: anywhere; }
+.update-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+.upgrade-banner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; }
 .detail-card dd a, .update-result a { color: var(--blue); }
 
 .firmware-card { grid-column: 1 / -1; }

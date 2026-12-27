@@ -1,8 +1,21 @@
 export default {
+    upgradeAll: "一键更新服务端与固件",
+    upgradeAllReady: "发现新版本 {version}：服务端与面板固件均可更新（将先刷写面板固件，再自动更新并重启服务端）。",
+    upgradeServer: "一键更新服务端",
+    upgradeFirmware: "一键更新固件",
+    upgradeServerHint: "更新程序和网页并重启，保留配置及统计数据。Linux/macOS 支持在线更新。",
+    upgrade_downloading: "正在下载",
+    upgrade_verifying: "正在校验",
+    upgrade_installing: "正在刷写固件",
+    upgrade_restarting: "正在重启服务",
+    upgrade_complete: "更新完成",
+    upgrade_failed: "更新失败",
+    upgradeReconnecting: "服务重启期间连接会短暂中断，恢复后自动刷新网页。",
+
     firmwareNoFile: "未选择文件",
     firmwareCurrentVersion: "面板固件版本",
     firmwareVersionUnknown: "面板尚未上报版本，请连接面板；旧固件需先手动升级到支持版本上报的固件。",
-    firmwareReleaseHint: "检查最新正式 Release，忽略预发布版本；下载 firmware.zip 中的 APP BIN 后在左侧升级。",
+    firmwareReleaseHint: "检查最新正式 Release，忽略预发布版本；一键下载 APP 固件并通过 USB DFU 升级。升级时保持供电和 USB 连接。",
 
 diskStandby: "休眠",
 ledBlink: "{color}闪烁",

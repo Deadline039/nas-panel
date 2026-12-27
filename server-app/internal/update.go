@@ -15,29 +15,47 @@ import (
 const releasesURL = "https://github.com/Deadline039/nas-panel/releases"
 const latestReleaseAPI = "https://api.github.com/repos/Deadline039/nas-panel/releases/latest"
 
-// UpdateResult 表示正式发布版本的检查结果，开发构建不推断版本先后。
-type UpdateResult struct {
+// TargetUpdateResult 记录单个端（服务端或 GD32 固件）的版本对比状态。
+type TargetUpdateResult struct {
 	State          string `json:"state"`
 	CurrentVersion string `json:"currentVersion"`
-	LatestVersion  string `json:"latestVersion,omitempty"`
-	ReleaseURL     string `json:"releaseURL"`
+}
+
+// UpdateResult 表示正式发布版本的检查结果，开发构建不推断版本先后。
+type UpdateResult struct {
+	State          string              `json:"state"`
+	CurrentVersion string              `json:"currentVersion"`
+	LatestVersion  string              `json:"latestVersion,omitempty"`
+	ReleaseURL     string              `json:"releaseURL"`
+	Server         *TargetUpdateResult `json:"server,omitempty"`
+	GD32           *TargetUpdateResult `json:"gd32,omitempty"`
+	Assets         []releaseAsset      `json:"-"`
+}
+
+func (s *Server) currentGD32Version() string {
+	if s.panel == nil {
+		return ""
+	}
+	status := s.panel.Status()
+	if !status.Connected {
+		return ""
+	}
+	return status.FirmwareVersion
 }
 
 // checkUpdate 按需检查更新，独立于系统采集和 HID 请求处理。
 func (s *Server) checkUpdate(writer http.ResponseWriter, request *http.Request) {
 	ctx, cancel := context.WithTimeout(request.Context(), 8*time.Second)
 	defer cancel()
-	current := s.build.Version
-	switch request.URL.Query().Get("target") {
+	serverCurrent := s.build.Version
+	gd32Current := s.currentGD32Version()
+	target := request.URL.Query().Get("target")
+	current := serverCurrent
+	switch target {
 	case "", "server":
 	case "gd32":
-		current = ""
-		if s.panel != nil {
-			status := s.panel.Status()
-			if status.Connected {
-				current = status.FirmwareVersion
-			}
-		}
+		current = gd32Current
+	case "all":
 	default:
 		writeError(writer, http.StatusBadRequest, fmt.Errorf("unknown update target"))
 		return
@@ -48,6 +66,25 @@ func (s *Server) checkUpdate(writer http.ResponseWriter, request *http.Request) 
 		s.logger.Warn("check update", "error", err)
 		writeError(writer, http.StatusBadGateway, fmt.Errorf("unable to check GitHub releases"))
 		return
+	}
+	serverState := result.State
+	gd32State := result.State
+	if result.LatestVersion != "" {
+		serverState = compareRelease(serverCurrent, result.LatestVersion)
+		gd32State = compareRelease(gd32Current, result.LatestVersion)
+	}
+	result.Server = &TargetUpdateResult{State: serverState, CurrentVersion: serverCurrent}
+	result.GD32 = &TargetUpdateResult{State: gd32State, CurrentVersion: gd32Current}
+	if target == "all" && result.LatestVersion != "" {
+		if serverState == "available" || gd32State == "available" {
+			result.State = "available"
+		} else if serverState == "current" && gd32State == "current" {
+			result.State = "current"
+		} else if serverState == "current" || gd32State == "current" {
+			result.State = "current"
+		} else {
+			result.State = "unknown"
+		}
 	}
 	writeJSON(writer, http.StatusOK, result)
 }
@@ -73,9 +110,10 @@ func fetchUpdate(ctx context.Context, client *http.Client, endpoint string, curr
 		return result, fmt.Errorf("GitHub returned HTTP %d", response.StatusCode)
 	}
 	var release struct {
-		Tag        string `json:"tag_name"`
-		Draft      bool   `json:"draft"`
-		Prerelease bool   `json:"prerelease"`
+		Tag        string         `json:"tag_name"`
+		Draft      bool           `json:"draft"`
+		Prerelease bool           `json:"prerelease"`
+		Assets     []releaseAsset `json:"assets"`
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, 1024*1024)).Decode(&release); err != nil {
 		return result, err
@@ -86,6 +124,7 @@ func fetchUpdate(ctx context.Context, client *http.Client, endpoint string, curr
 	if release.Tag == "" {
 		return result, fmt.Errorf("invalid stable release response")
 	}
+	result.Assets = release.Assets
 	result.LatestVersion = release.Tag
 	result.ReleaseURL = releasesURL + "/tag/" + url.PathEscape(release.Tag)
 	result.State = compareRelease(current, release.Tag)

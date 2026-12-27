@@ -1,8 +1,21 @@
 export default {
+    upgradeAll: "Update server & firmware",
+    upgradeAllReady: "New release {version} is available for both server and panel firmware (flashes panel firmware first, then updates and restarts the server).",
+    upgradeServer: "Update server",
+    upgradeFirmware: "Update firmware",
+    upgradeServerHint: "Updates the program and Web UI, then restarts. Configuration and statistics are preserved. Online updates support Linux/macOS.",
+    upgrade_downloading: "Downloading",
+    upgrade_verifying: "Verifying",
+    upgrade_installing: "Flashing firmware",
+    upgrade_restarting: "Restarting server",
+    upgrade_complete: "Update complete",
+    upgrade_failed: "Update failed",
+    upgradeReconnecting: "The connection will briefly drop. This page reloads when the updated server is ready.",
+
     firmwareNoFile: "No file chosen",
     firmwareCurrentVersion: "Panel firmware version",
     firmwareVersionUnknown: "No reported version. Connect the panel; older firmware requires a manual update to support version reporting.",
-    firmwareReleaseHint: "Check the latest stable Release, excluding prereleases. Download the APP BIN from firmware.zip and use the local upgrade form.",
+    firmwareReleaseHint: "Checks stable releases only. Downloads the APP firmware and upgrades through USB DFU. Keep power and USB connected.",
 
 diskStandby: "Standby",
 ledBlink: "Blink {color}",

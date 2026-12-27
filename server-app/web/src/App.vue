@@ -22,6 +22,16 @@ const saved = ref(false)
 const checkingUpdate = ref(false)
 const updateResult = ref(null)
 const updateError = ref('')
+const upgradeStarting = ref(false)
+const upgradeError = ref('')
+const upgrade = computed(() => status.value?.upgrade ?? {})
+const upgradeBusy = computed(() => upgradeStarting.value || upgrade.value.busy === true || firmware.value.busy === true)
+const bothUpdatesAvailable = computed(() =>
+  updateResult.value?.state === 'available' &&
+  firmwareUpdateResult.value?.state === 'available' &&
+  Boolean(updateResult.value?.latestVersion) &&
+  updateResult.value.latestVersion === firmwareUpdateResult.value.latestVersion
+)
 const firmwareFile = ref(null)
 const firmwareInput = ref(null)
 const checkingFirmwareUpdate = ref(false)
@@ -59,7 +69,7 @@ const activeMeta = computed(() => pages.value.find((page) => page.id === activeP
 const system = computed(() => status.value?.system ?? {})
 const panel = computed(() => status.value?.panel ?? {})
 const firmware = computed(() => firmwareAccepted.value ?? status.value?.firmware ?? {})
-const firmwareBusy = computed(() => firmwareUploading.value || firmware.value.busy === true)
+const firmwareBusy = computed(() => firmwareUploading.value || upgradeBusy.value)
 const energy = computed(() => status.value?.energy ?? {})
 const report = computed(() => panel.value.latestReport ?? {})
 const power = computed(() => (Number(report.value.voltage || 0) * Number(report.value.current || 0)).toFixed(2))
@@ -79,6 +89,15 @@ async function loadStatus(copySettings = false) {
     status.value = data
     firmwareAccepted.value = null
     loadError.value = ''
+    const reloadVersion = window.sessionStorage.getItem('nas-panel-update-reload')
+    if (reloadVersion && data.upgrade?.stage === 'failed') window.sessionStorage.removeItem('nas-panel-update-reload')
+    if (reloadVersion && data.build?.version === reloadVersion && data.upgrade?.stage === 'complete') {
+      window.sessionStorage.removeItem('nas-panel-update-reload')
+      window.location.reload()
+      return
+    }
+    if (updateResult.value && updateResult.value.latestVersion === data.build?.version) updateResult.value.state = 'current'
+    if (firmwareUpdateResult.value && firmwareUpdateResult.value.latestVersion === data.panel?.firmwareVersion) firmwareUpdateResult.value.state = 'current'
     if (copySettings || formInitialized === false) {
       Object.assign(form, cloneConfig(data.settings))
       formInitialized = true
@@ -118,34 +137,71 @@ async function uploadFirmware() {
   }
 }
 
-async function checkUpdate() {
+function upgradeTargetLabel(target) {
+  if (target === 'all') return t('upgradeAll')
+  if (target === 'gd32') return t('upgradeFirmware')
+  return t('upgradeServer')
+}
+
+async function checkAllUpdates() {
   checkingUpdate.value = true
-  updateResult.value = null
+  checkingFirmwareUpdate.value = true
   updateError.value = ''
+  firmwareUpdateError.value = ''
   try {
-    const response = await fetch(`${pageBase}/api/v1/update`, { cache: 'no-store' })
-    if (response.ok === false) throw new Error(`HTTP ${response.status}`)
-    updateResult.value = await response.json()
+    const response = await fetch(`${pageBase}/api/v1/update?target=all`, { cache: 'no-store' })
+    const data = await response.json()
+    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`)
+    updateResult.value = {
+      ...data,
+      state: data.server?.state ?? data.state,
+      currentVersion: data.server?.currentVersion ?? data.currentVersion,
+    }
+    firmwareUpdateResult.value = {
+      ...data,
+      state: data.gd32?.state ?? data.state,
+      currentVersion: data.gd32?.currentVersion ?? data.currentVersion,
+    }
   } catch (error) {
+    updateResult.value = null
+    firmwareUpdateResult.value = null
     updateError.value = error.message
+    firmwareUpdateError.value = error.message
   } finally {
     checkingUpdate.value = false
+    checkingFirmwareUpdate.value = false
   }
 }
 
+async function checkUpdate() {
+  await checkAllUpdates()
+}
+
 async function checkFirmwareUpdate() {
-  checkingFirmwareUpdate.value = true
-  firmwareUpdateResult.value = null
-  firmwareUpdateError.value = ''
+  await checkAllUpdates()
+}
+
+async function installRelease(target) {
+  if (upgradeBusy.value) return
+  if (target === 'all' && !bothUpdatesAvailable.value) return
+  const release = target === 'gd32' ? firmwareUpdateResult.value : updateResult.value
+  if (release?.state !== 'available') return
+  upgradeStarting.value = true
+  upgradeError.value = ''
   try {
-    const response = await fetch(`${pageBase}/api/v1/update?target=gd32`, { cache: 'no-store' })
+    const response = await fetch(`${pageBase}/api/v1/update`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target, version: release.latestVersion }),
+    })
     const data = await response.json()
     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`)
-    firmwareUpdateResult.value = data
+    if (target === 'server' || target === 'all') window.sessionStorage.setItem('nas-panel-update-reload', release.latestVersion)
+    if (status.value) status.value.upgrade = data
+    await loadStatus()
   } catch (error) {
-    firmwareUpdateError.value = error.message
+    upgradeError.value = error.message
   } finally {
-    checkingFirmwareUpdate.value = false
+    upgradeStarting.value = false
   }
 }
 
@@ -379,7 +435,7 @@ onBeforeUnmount(() => {
 
       <section v-else-if="activePage === 'system'" class="page-content two-column"><article class="panel-card detail-card"><div class="section-head"><h3>{{ t('system') }}</h3></div><dl><div><dt>{{ t('hostName') }}</dt><dd>{{ system.hostname || '--' }}</dd></div><div><dt>{{ t('operatingSystem') }}</dt><dd>{{ system.osName || '--' }}</dd></div><div><dt>{{ t('processor') }}</dt><dd>{{ system.cpuName || '--' }}</dd></div><div><dt>{{ t('memory') }}</dt><dd>{{ system.memoryName || '--' }}</dd></div></dl></article><article class="panel-card gauge-card"><div><span>{{ t('cpuTemperature') }}</span><strong :class="temperatureClass(system.cpuTemperature)">{{ system.cpuTemperature || 0 }}℃</strong></div><div><span>{{ t('diskTemperature') }}</span><strong :class="temperatureClass(system.hddTemperature)">{{ system.hddTemperature || 0 }}℃</strong></div><div><span>{{ t('cpuFan') }}</span><strong>{{ report.cpuFanSpeed || 0 }}%</strong></div><div><span>{{ t('hddFan') }}</span><strong>{{ report.hddFanSpeed || 0 }}%</strong></div></article></section>
 
-      <section v-else-if="activePage === 'about'" class="page-content two-column"><article class="panel-card detail-card"><div class="section-head"><h3>{{ t('serverBuild') }}</h3><button class="primary" :disabled="checkingUpdate" @click="checkUpdate">{{ checkingUpdate ? t('checkingUpdate') : t('checkUpdate') }}</button></div><dl><div><dt>{{ t('version') }}</dt><dd>{{ status?.build?.version || 'dev' }}</dd></div><div><dt>{{ t('commit') }}</dt><dd>{{ status?.build?.commit || 'unknown' }}</dd></div><div><dt>{{ t('githubProject') }}</dt><dd><a href="https://github.com/Deadline039/nas-panel" target="_blank" rel="noopener noreferrer">Deadline039/nas-panel</a></dd></div></dl><div class="update-result" aria-live="polite"><p v-if="updateError" class="bad">{{ t('updateFailed', { message: updateError }) }}</p><template v-if="updateResult"><p>{{ t(`update_${updateResult.state}`) }}</p><p v-if="updateResult.latestVersion">{{ t('latestVersion') }}: {{ updateResult.latestVersion }}</p><a :href="updateResult.releaseURL" target="_blank" rel="noopener noreferrer">{{ t('viewRelease') }}</a></template></div></article><article class="panel-card detail-card"><div class="section-head"><h3>{{ t('panelConnection') }}</h3><span class="state" :class="panel.connected ? 'state-2' : 'state-0'"><i></i>{{ panel.connected ? t('connected') : t('disconnected') }}</span></div><dl><div><dt>{{ t('product') }}</dt><dd>{{ panel.product || '--' }}</dd></div><div><dt>{{ t('serial') }}</dt><dd>{{ panel.serial || '--' }}</dd></div><div><dt>{{ t('transferState') }}</dt><dd :class="panel.connected ? 'good' : 'warn'">{{ panel.connected ? t('normal') : panel.lastError || t('connecting') }}</dd></div><div><dt>{{ t('latestPage') }}</dt><dd>{{ pageName(report.page) }}</dd></div><div><dt>{{ t('itemIndex') }}</dt><dd>{{ report.itemIndex ?? '--' }}</dd></div></dl></article><article class="panel-card firmware-card">
+      <section v-else-if="activePage === 'about'" class="page-content two-column"><article v-if="upgradeError || (upgrade.stage && upgrade.stage !== 'idle') || bothUpdatesAvailable" class="panel-card firmware-card" aria-live="polite"><div v-if="bothUpdatesAvailable && !upgrade.busy" class="upgrade-banner"><span>{{ t('upgradeAllReady', { version: updateResult.latestVersion }) }}</span><button class="primary" :disabled="upgradeBusy || firmware.available !== true || !panel.connected" @click="installRelease('all')">{{ t('upgradeAll') }}</button></div><p v-if="bothUpdatesAvailable && !upgrade.busy && firmware.available === false" class="warn">{{ t('firmwareMissingTool') }}</p><p v-if="upgradeError" class="bad">{{ upgradeError }}</p><template v-if="upgrade.stage && upgrade.stage !== 'idle'"><strong :class="{ bad: upgrade.stage === 'failed', good: upgrade.stage === 'complete' }">{{ upgradeTargetLabel(upgrade.target) }} · {{ upgrade.version }} · {{ t(`upgrade_${upgrade.stage}`) }}</strong><div v-if="upgrade.stage === 'installing' && ['erasing', 'programming'].includes(firmware.stage)" class="firmware-progress"><progress :value="firmware.progress" max="100"></progress><span>{{ firmware.progress }}%</span></div><p v-if="upgrade.error" class="bad">{{ upgrade.error }}</p><p v-if="upgrade.stage === 'restarting'">{{ t('upgradeReconnecting') }}</p></template></article><article class="panel-card detail-card"><div class="section-head"><h3>{{ t('serverBuild') }}</h3><button class="primary" :disabled="checkingUpdate" @click="checkUpdate">{{ checkingUpdate ? t('checkingUpdate') : t('checkUpdate') }}</button></div><dl><div><dt>{{ t('version') }}</dt><dd>{{ status?.build?.version || 'dev' }}</dd></div><div><dt>{{ t('commit') }}</dt><dd>{{ status?.build?.commit || 'unknown' }}</dd></div><div><dt>{{ t('githubProject') }}</dt><dd><a href="https://github.com/Deadline039/nas-panel" target="_blank" rel="noopener noreferrer">Deadline039/nas-panel</a></dd></div></dl><div class="update-result" aria-live="polite"><p v-if="updateError" class="bad">{{ t('updateFailed', { message: updateError }) }}</p><template v-if="updateResult"><p>{{ t(`update_${updateResult.state}`) }}</p><p v-if="updateResult.latestVersion">{{ t('latestVersion') }}: {{ updateResult.latestVersion }}</p><div v-if="updateResult.state === 'available'" class="update-actions"><button class="primary" :disabled="upgradeBusy" @click="installRelease('server')">{{ t('upgradeServer') }}</button><button v-if="bothUpdatesAvailable" class="secondary" :disabled="upgradeBusy || firmware.available !== true || !panel.connected" @click="installRelease('all')">{{ t('upgradeAll') }}</button></div><p class="firmware-note">{{ t('upgradeServerHint') }}</p><a :href="updateResult.releaseURL" target="_blank" rel="noopener noreferrer">{{ t('viewRelease') }}</a></template></div></article><article class="panel-card detail-card"><div class="section-head"><h3>{{ t('panelConnection') }}</h3><span class="state" :class="panel.connected ? 'state-2' : 'state-0'"><i></i>{{ panel.connected ? t('connected') : t('disconnected') }}</span></div><dl><div><dt>{{ t('product') }}</dt><dd>{{ panel.product || '--' }}</dd></div><div><dt>{{ t('serial') }}</dt><dd>{{ panel.serial || '--' }}</dd></div><div><dt>{{ t('transferState') }}</dt><dd :class="panel.connected ? 'good' : 'warn'">{{ panel.connected ? t('normal') : panel.lastError || t('connecting') }}</dd></div><div><dt>{{ t('latestPage') }}</dt><dd>{{ pageName(report.page) }}</dd></div><div><dt>{{ t('itemIndex') }}</dt><dd>{{ report.itemIndex ?? '--' }}</dd></div></dl></article><article class="panel-card firmware-card">
           <div class="section-head"><div><h3>{{ t('firmwareUpgrade') }}</h3><span>{{ t('firmwareHint') }}</span></div></div>
           <div class="firmware-methods">
             <div class="firmware-method">
@@ -395,7 +451,7 @@ onBeforeUnmount(() => {
               <p>{{ t('firmwareCurrentVersion') }}: {{ panel.connected && panel.firmwareVersion ? panel.firmwareVersion : t('unknown') }}<span v-if="panel.connected && panel.firmwareCommit"> ({{ panel.firmwareCommit }})</span></p>
               <p v-if="!panel.connected || !panel.firmwareVersion" class="firmware-note">{{ t('firmwareVersionUnknown') }}</p>
               <button class="secondary" :disabled="checkingFirmwareUpdate" @click="checkFirmwareUpdate">{{ checkingFirmwareUpdate ? t('checkingUpdate') : t('checkUpdate') }}</button>
-              <div class="update-result" aria-live="polite"><p v-if="firmwareUpdateError" class="bad">{{ t('updateFailed', { message: firmwareUpdateError }) }}</p><template v-if="firmwareUpdateResult"><p>{{ t(`update_${firmwareUpdateResult.state}`) }}</p><p v-if="firmwareUpdateResult.latestVersion">{{ t('latestVersion') }}: {{ firmwareUpdateResult.latestVersion }}</p><a :href="firmwareUpdateResult.releaseURL" target="_blank" rel="noopener noreferrer">{{ t('viewRelease') }}</a></template></div>
+              <div class="update-result" aria-live="polite"><p v-if="firmwareUpdateError" class="bad">{{ t('updateFailed', { message: firmwareUpdateError }) }}</p><template v-if="firmwareUpdateResult"><p>{{ t(`update_${firmwareUpdateResult.state}`) }}</p><p v-if="firmwareUpdateResult.latestVersion">{{ t('latestVersion') }}: {{ firmwareUpdateResult.latestVersion }}</p><div v-if="firmwareUpdateResult.state === 'available'" class="update-actions"><button class="primary" :disabled="upgradeBusy || firmware.available !== true || !panel.connected" @click="installRelease('gd32')">{{ t('upgradeFirmware') }}</button><button v-if="bothUpdatesAvailable" class="secondary" :disabled="upgradeBusy || firmware.available !== true || !panel.connected" @click="installRelease('all')">{{ t('upgradeAll') }}</button></div><a :href="firmwareUpdateResult.releaseURL" target="_blank" rel="noopener noreferrer">{{ t('viewRelease') }}</a></template></div>
             </div>
           </div>
           <div class="firmware-status" aria-live="polite">

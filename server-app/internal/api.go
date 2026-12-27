@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -30,11 +31,14 @@ type Server struct {
 	webDir    string
 	logger    *slog.Logger
 	firmware  *FirmwareUpdater
+	upgrades  *ReleaseUpdater
 }
 
 // NewServer creates the HTTP API handler.
 func NewServer(store *Store, collector *Collector, panelService *Service, energy *EnergyMeter, build BuildInfo, webDir string, logger *slog.Logger) *Server {
-	return &Server{firmware: NewFirmwareUpdater(panelService), config: store, collector: collector, panel: panelService, energy: energy, build: build, webDir: webDir, logger: logger}
+	server := &Server{firmware: NewFirmwareUpdater(panelService), config: store, collector: collector, panel: panelService, energy: energy, build: build, webDir: webDir, logger: logger}
+	server.upgrades = NewReleaseUpdater(server)
+	return server
 }
 
 // Handler returns the complete API and static application handler.
@@ -48,6 +52,7 @@ func (s *Server) Handler() http.Handler {
 	application.HandleFunc("PUT /api/v1/config", s.putConfig)
 	application.HandleFunc("GET /api/v1/health", s.health)
 	application.HandleFunc("GET /api/v1/update", s.checkUpdate)
+	application.HandleFunc("POST /api/v1/update", s.startReleaseUpgrade)
 	application.HandleFunc("GET /api/v1/firmware", s.firmwareStatus)
 	application.HandleFunc("POST /api/v1/firmware", s.uploadFirmware)
 	application.Handle("/", s.staticHandler())
@@ -67,6 +72,7 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) status(writer http.ResponseWriter, _ *http.Request) {
 	writeJSON(writer, http.StatusOK, map[string]any{
 		"build":    s.build,
+		"upgrade":  s.upgrades.Status(),
 		"firmware": s.firmware.Status(),
 		"energy":   s.energy.Current(),
 		"panel":    s.panel.Status(),
@@ -142,7 +148,17 @@ func requestLogger(logger *slog.Logger, next http.Handler) http.Handler {
 }
 
 // RunHTTPServer starts an HTTP server and shuts it down when the context is canceled.
-func RunHTTPServer(ctx context.Context, address string, handler http.Handler, logger *slog.Logger) error {
+func RunHTTPServer(ctx context.Context, address string, handler http.Handler, logger *slog.Logger, ready ...func() error) error {
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	for _, callback := range ready {
+		if err := callback(); err != nil {
+			return err
+		}
+	}
 	server := &http.Server{
 		Addr:              address,
 		Handler:           handler,
@@ -154,7 +170,7 @@ func RunHTTPServer(ctx context.Context, address string, handler http.Handler, lo
 	result := make(chan error, 1)
 	go func() {
 		logger.Info("web server listening", "address", address)
-		result <- server.ListenAndServe()
+		result <- server.Serve(listener)
 	}()
 	select {
 	case <-ctx.Done():

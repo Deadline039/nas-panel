@@ -62,7 +62,7 @@ func (s *Server) uploadFirmware(writer http.ResponseWriter, request *http.Reques
 			return
 		}
 	}
-	if err := s.firmware.Start(filename, image); err != nil {
+	if err := s.upgrades.StartLocalFirmware(filename, image); err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, errFirmwareBusy) {
 			status = http.StatusConflict
