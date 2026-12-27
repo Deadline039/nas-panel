@@ -21,19 +21,19 @@ jobs:
       matrix:
         include:
           - target: linux-amd64
-            runner: ubuntu-22.04
+            runner: ubuntu-latest
             os: linux
           - target: linux-arm64
-            runner: ubuntu-22.04-arm
+            runner: ubuntu-26.04-arm
             os: linux
           - target: macos-arm64
-            runner: macos-14
+            runner: macos-latest
             os: macos
           - target: macos-amd64
-            runner: macos-15-intel
+            runner: macos-26-intel
             os: macos
           - target: windows-amd64
-            runner: windows-2022
+            runner: windows-latest
             os: windows
 
     steps:
@@ -137,7 +137,7 @@ jobs:
     name: GD32 firmware build
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
